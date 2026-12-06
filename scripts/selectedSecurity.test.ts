@@ -269,10 +269,11 @@ test('every Helius action denies missing and invalid sessions before provider ca
   assert.equal(outbound, 0);
 });
 
-test('a signed-in holdings lookup reaches the provider and returns the result', async () => {
+test('a signed-in lookup of the caller\'s own saved wallet reaches the provider', async () => {
   let outbound = 0;
   const handler = edgeHandler('../supabase/functions/helius-proxy/index.ts', {
     createClient: () => ({ auth: { getUser: async () => ({ data: { user: { id: 'buyer', is_anonymous: false } }, error: null }) } }),
+    getCallerWallets: async () => new Set(['11111111111111111111111111111111']),
     fetch: async () => { outbound++; return new Response(JSON.stringify({ result: { items: [{ id: 'asset' }] } })); },
   });
   const response = await handler(new Request('https://fixture.invalid?action=assets-by-owner', {
@@ -281,4 +282,23 @@ test('a signed-in holdings lookup reaches the provider and returns the result', 
   assert.equal(response.status, 200);
   assert.equal(outbound, 1);
   assert.deepEqual((await response.json()).items, [{ id: 'asset' }]);
+});
+
+test('wallet lookups for a wallet not saved on the caller\'s account never reach the provider', async () => {
+  let outbound = 0;
+  const handler = edgeHandler('../supabase/functions/helius-proxy/index.ts', {
+    createClient: () => ({ auth: { getUser: async () => ({ data: { user: { id: 'buyer', is_anonymous: false } }, error: null }) } }),
+    getCallerWallets: async () => new Set(['11111111111111111111111111111111']),
+    fetch: async () => { outbound++; return new Response('{}'); },
+  });
+  const other = '2cS7yyypbtxQ4qBdZRYtXDEDTQJZK34h4RPmXxz4sKHk';
+  const holdings = await handler(new Request('https://fixture.invalid?action=assets-by-owner', {
+    method: 'POST', headers: { Authorization: 'Bearer session' }, body: JSON.stringify({ owner: other }),
+  }));
+  const history = await handler(new Request(`https://fixture.invalid?action=address-history&address=${other}`, {
+    headers: { Authorization: 'Bearer session' },
+  }));
+  assert.equal(holdings.status, 403);
+  assert.equal(history.status, 403);
+  assert.equal(outbound, 0);
 });

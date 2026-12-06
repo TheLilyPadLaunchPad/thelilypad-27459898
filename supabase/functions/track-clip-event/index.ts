@@ -6,38 +6,15 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-// In-memory rate limiting removed — Edge Functions don't share memory between V8 isolates
-// and the map resets on every cold start. Rate limiting is now enforced via the DB.
-
-async function isRateLimited(
-  supabase: any,
-  clipId: string,
-  clientIP: string
-): Promise<boolean> {
-  try {
-    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    const MAX_VIEWS_PER_HOUR = 3;
-
-    // Count views for this clip from this IP in the last hour
-    // We store the IP hash in the metadata column if available, otherwise fall back to a best-effort check
-    const { count, error } = await supabase
-      .from("clip_events")
-      .select("id", { count: "exact", head: true })
-      .eq("clip_id", clipId)
-      .eq("event_type", "view")
-      .gte("created_at", oneHourAgo);
-
-    if (error) {
-      console.warn("Rate limit DB check failed, allowing request:", error.message);
-      return false; // fail open — don't block legitimate viewers
-    }
-
-    return (count ?? 0) >= MAX_VIEWS_PER_HOUR;
-  } catch (err) {
-    console.warn("Rate limit check threw, allowing request:", err);
-    return false;
-  }
-}
+// Events are recorded only for signed-in members and capped per member, so one
+// caller cannot inflate another creator's analytics. The cap counts only the
+// caller's own events, and every accepted request gets the same reply, so the
+// response reveals nothing about a clip's owner-only analytics.
+const DAILY_LIMITS: Record<string, number> = { view: 1, share: 5, embed_copy: 5 };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const done = () =>
+  new Response(JSON.stringify({ success: true }),
+    { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
 serve(async (req) => {
   // Handle CORS preflight requests
@@ -86,33 +63,48 @@ serve(async (req) => {
       );
     }
 
-    // Apply rate limiting for view events to prevent bot inflation
-    if (event_type === 'view') {
-      if (await isRateLimited(supabase, clip_id, '')) {
-        console.log(`Rate limited view event for clip ${clip_id}`);
-        return new Response(
-          JSON.stringify({ success: true, rate_limited: true }),
-          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
+    if (!UUID.test(clip_id)) {
+      return new Response(
+        JSON.stringify({ error: 'clip_id must be a valid id' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
-    // Get viewer_id from auth header if present
-    let viewer_id = null;
+    // A verified, non-guest member is required before anything is read or stored.
     const authHeader = req.headers.get('authorization');
-    if (authHeader?.startsWith('Bearer ')) {
-      const token = authHeader.substring(7);
-      const { data: { user } } = await supabase.auth.getUser(token);
-      viewer_id = user?.id || null;
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : '';
+    const { data: authData, error: authError } = token
+      ? await supabase.auth.getUser(token)
+      : { data: { user: null }, error: null };
+    const viewer = authData?.user;
+    if (authError || !viewer || viewer.is_anonymous) {
+      return new Response(
+        JSON.stringify({ error: 'Sign in to record clip activity' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
+    const viewer_id = viewer.id;
 
-    // Insert the event using service role (bypasses RLS)
+    const { data: clip } = await supabase.from('clips').select('user_id').eq('id', clip_id).maybeSingle();
+    // Unknown clips and the owner's own activity are silently skipped.
+    if (!clip || clip.user_id === viewer_id) return done();
+
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { count, error: countError } = await supabase
+      .from('clip_events')
+      .select('id', { count: 'exact', head: true })
+      .eq('clip_id', clip_id)
+      .eq('event_type', event_type)
+      .eq('viewer_id', viewer_id)
+      .gte('created_at', since);
+    if (countError || (count ?? 0) >= DAILY_LIMITS[event_type]) return done();
+
     const { error } = await supabase
       .from('clip_events')
       .insert({
         clip_id,
         event_type,
-        platform: platform || null,
+        platform: typeof platform === 'string' ? platform.slice(0, 40) : null,
         viewer_id,
       });
 
@@ -126,15 +118,12 @@ serve(async (req) => {
 
     console.log(`Tracked ${event_type} event for clip ${clip_id}`);
 
-    return new Response(
-      JSON.stringify({ success: true }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
+    return done();
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     console.error('Error in track-clip-event function:', errorMessage);
     return new Response(
-      JSON.stringify({ error: errorMessage }),
+      JSON.stringify({ error: 'Failed to track event' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

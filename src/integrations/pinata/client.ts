@@ -30,11 +30,21 @@ export function ipfsUri(cid: string, filename?: string): string {
   return filename ? `ipfs://${cid}/${filename}` : `ipfs://${cid}`;
 }
 
+/** Paid pinning is for signed-in accounts only; guest sessions are refused by the server. */
+async function requireAccountSession(): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  if (!user || user.is_anonymous) {
+    throw new Error("Sign in with your email account to upload files.");
+  }
+}
+
 /** Upload a JSON object to IPFS via Pinata. Returns gateway URL + CID. */
 export async function pinJson(
   json: Record<string, any>,
   name?: string,
 ): Promise<PinResult> {
+  await requireAccountSession();
   const { data, error } = await supabase.functions.invoke("pinata-upload", {
     body: { kind: "json", name, json },
   });
@@ -61,6 +71,7 @@ export async function pinFile(file: File | Blob, name?: string): Promise<PinResu
     (file as File).type || "application/octet-stream";
   const filename = name || (file as File).name || `upload-${Date.now()}`;
 
+  await requireAccountSession();
   const { data, error } = await supabase.functions.invoke("pinata-upload", {
     body: { kind: "file", name: filename, contentType, base64: b64 },
   });
@@ -131,6 +142,7 @@ export async function pinDirectory(
     return { name: f.name, contentType, base64: btoa(binary) };
   }));
 
+  await requireAccountSession();
   const { data, error } = await supabase.functions.invoke("pinata-upload", {
     body: { kind: "directory", name, files: encoded },
   });

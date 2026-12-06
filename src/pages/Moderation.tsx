@@ -93,6 +93,8 @@ export default function Moderation() {
   // Reports state (existing)
   const [reports, setReports] = useState<Report[]>([]);
   const [reportsLoading, setReportsLoading] = useState(true);
+  // Report outcomes are decided by admins and moderators, never the clip owner.
+  const [isStaff, setIsStaff] = useState(false);
   
   // Action states
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -155,46 +157,47 @@ export default function Moderation() {
   const fetchReports = async () => {
     setReportsLoading(true);
     try {
-      const { data: userClips } = await supabase
-        .from("clips")
-        .select("id")
-        .eq("user_id", user.id);
+      const { data: roleRows } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", user.id)
+        .in("role", ["admin", "moderator"]);
+      const staff = (roleRows?.length ?? 0) > 0;
+      setIsStaff(staff);
 
-      if (!userClips || userClips.length === 0) {
-        setReports([]);
-        setReportsLoading(false);
-        return;
-      }
-
-      const clipIds = userClips.map(c => c.id);
-
-      const { data: clipComments } = await supabase
-        .from("clip_comments")
-        .select("id, content, user_id, clip_id, created_at")
-        .in("clip_id", clipIds);
-
-      if (!clipComments || clipComments.length === 0) {
-        setReports([]);
-        setReportsLoading(false);
-        return;
-      }
-
-      const commentIds = clipComments.map(c => c.id);
-
+      // Staff review every report; the database lets clip owners see only
+      // reports about their own clips, and reporters only their own.
       const { data: reportsData, error } = await supabase
         .from("comment_reports")
         .select("*")
-        .in("comment_id", commentIds)
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .limit(200);
 
       if (error) throw error;
 
+      const commentIds = [...new Set((reportsData || []).map(r => r.comment_id))];
+      if (commentIds.length === 0) {
+        setReports([]);
+        setReportsLoading(false);
+        return;
+      }
+
+      const { data: commentRows } = await supabase
+        .from("clip_comments")
+        .select("id, content, user_id, clip_id, created_at")
+        .in("id", commentIds);
+      const clipComments = commentRows || [];
+
       const { data: clipsData } = await supabase
         .from("clips")
-        .select("id, title")
-        .in("id", clipIds);
+        .select("id, title, user_id")
+        .in("id", [...new Set(clipComments.map(c => c.clip_id))]);
 
-      const reportsWithData = (reportsData || []).map(report => {
+      const reportsWithData = (reportsData || []).filter(report => {
+        if (staff) return true;
+        const comment = clipComments.find(c => c.id === report.comment_id);
+        return clipsData?.some(c => c.id === comment?.clip_id && c.user_id === user.id);
+      }).map(report => {
         const comment = clipComments.find(c => c.id === report.comment_id);
         const clip = clipsData?.find(c => c.id === comment?.clip_id);
         return {
@@ -221,12 +224,14 @@ export default function Moderation() {
   const handleUpdateReportStatus = async (reportId: string, newStatus: string) => {
     setActionLoading(reportId);
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("comment_reports")
         .update({ status: newStatus })
-        .eq("id", reportId);
+        .eq("id", reportId)
+        .select("id");
 
       if (error) throw error;
+      if (!data?.length) throw new Error("This report needs an independent reviewer");
 
       setReports(prev => prev.map(r => 
         r.id === reportId ? { ...r, status: newStatus } : r
@@ -613,7 +618,7 @@ export default function Moderation() {
                         )}
 
                         <div className="flex flex-wrap gap-2">
-                          {report.status === "pending" && (
+                          {isStaff && report.status === "pending" && (
                             <>
                               <Button
                                 size="sm"
@@ -635,7 +640,7 @@ export default function Moderation() {
                               </Button>
                             </>
                           )}
-                          {report.status === "reviewed" && (
+                          {isStaff && report.status === "reviewed" && (
                             <Button
                               size="sm"
                               variant="outline"

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getCallerWallets } from "../_shared/callerWallets.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -26,10 +27,28 @@ serve(async (req) => {
   if (!supabaseUrl || !anonKey) return unauthorized();
   const authClient = createClient(supabaseUrl, anonKey,
     { global: { headers: { Authorization: authHeader } } });
+  let callerId = "";
   try {
     const { data, error } = await authClient.auth.getUser(authHeader.slice(7).trim());
     if (error || !data?.user || data.user.is_anonymous) return unauthorized();
+    callerId = data.user.id;
   } catch { return unauthorized(); }
+
+  // Wallet lookups spend the paid provider quota, so the target is bound to
+  // wallets saved on the caller's own account, never a request-chosen address.
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const ownsWallet = async (wallet: string) => {
+    if (!serviceKey || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) return false;
+    try {
+      const wallets = await getCallerWallets(createClient(supabaseUrl, serviceKey), callerId);
+      return wallets.has(wallet);
+    } catch { return false; }
+  };
+  const notYourWallet = () =>
+    new Response(JSON.stringify({ error: "Link this wallet to your account first" }), {
+      status: 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
 
   // On-chain holdings are public data, but access to our paid provider is not.
   if (new URL(req.url).searchParams.get("action") === "assets-by-owner") {
@@ -45,6 +64,7 @@ serve(async (req) => {
     try { body = await req.json(); } catch { /* ignore */ }
     const owner = String(body.owner || "");
     if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(owner)) return json({ error: "Invalid owner" }, 400);
+    if (!(await ownsWallet(owner))) return notYourWallet();
     const page = Math.max(1, Math.min(100, Number(body.page) || 1));
     const limit = Math.max(1, Math.min(1000, Number(body.limit) || 50));
     let lastErr = "";
@@ -89,6 +109,7 @@ serve(async (req) => {
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );
       }
+      if (!(await ownsWallet(address))) return notYourWallet();
       const target = `${HELIUS_BASE}/v0/addresses/${encodeURIComponent(address)}/transactions?api-key=${heliusKey}`;
       const r = await fetch(target);
       const text = await r.text();

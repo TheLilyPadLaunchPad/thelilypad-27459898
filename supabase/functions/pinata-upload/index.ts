@@ -63,8 +63,9 @@ Deno.serve(async (req) => {
       global: { headers: { Authorization: authHeader } },
     });
     const { data: userData, error: userErr } = await authClient.auth.getUser();
-    if (userErr || !userData?.user) {
-      return json({ error: "Unauthorized" }, 401);
+    // Guest (anonymous) sessions cannot spend the platform's paid pinning allowance.
+    if (userErr || !userData?.user || userData.user.is_anonymous) {
+      return json({ error: "Sign in with your account to upload" }, 401);
     }
 
     const jwt = Deno.env.get("PINATA_JWT");

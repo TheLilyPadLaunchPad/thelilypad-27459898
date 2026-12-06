@@ -7,6 +7,16 @@ const corsHeaders = {
 
 const BUCKET = 'shop-items';
 const MAX_PATH_LENGTH = 300;
+// Mirrors the bucket's own limits, which storage enforces on the uploaded bytes.
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const EXT_TYPES: Record<string, string[]> = {
+  png: ['image/png'], jpg: ['image/jpeg'], jpeg: ['image/jpeg'], webp: ['image/webp'],
+  gif: ['image/gif'], svg: ['image/svg+xml'],
+  mp3: ['audio/mpeg', 'audio/mp3'], wav: ['audio/wav', 'audio/x-wav', 'audio/wave'],
+  ogg: ['audio/ogg', 'application/ogg'], mp4: ['video/mp4'], webm: ['video/webm'],
+  pdf: ['application/pdf'], zip: ['application/zip', 'application/x-zip-compressed'],
+  json: ['application/json'], txt: ['text/plain'],
+};
 // Only these extensions may be uploaded to the shop-items bucket
 const ALLOWED_EXT = new Set([
   'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg',
@@ -51,12 +61,12 @@ Deno.serve(async (req) => {
       global: { headers: { Authorization: authHeader } },
     });
     const { data: userData, error: authError } = await supabaseAuth.auth.getUser(token);
-    if (authError || !userData?.user) {
+    if (authError || !userData?.user || userData.user.is_anonymous) {
       return json({ error: 'Invalid or expired token' }, 401);
     }
     const userId = userData.user.id;
 
-    let body: { path?: string; platform?: boolean };
+    let body: { path?: string; size?: number; contentType?: string };
     try {
       body = await req.json();
     } catch {
@@ -73,18 +83,22 @@ Deno.serve(async (req) => {
       return json({ error: `File type ".${ext}" is not allowed` }, 400);
     }
 
+    const size = Number(body.size);
+    if (!Number.isFinite(size) || size <= 0 || size > MAX_FILE_BYTES) {
+      return json({ error: 'Files must be 50 MB or smaller' }, 400);
+    }
+    const contentType = String(body.contentType ?? '').split(';')[0].trim().toLowerCase();
+    if (!EXT_TYPES[ext]?.includes(contentType)) {
+      return json({ error: `File content does not match ".${ext}"` }, 400);
+    }
+
     const admin = createClient(supabaseUrl, supabaseServiceKey);
 
     const prefix = path.split('/')[0];
     if (prefix === 'platform') {
-      // Platform/official assets: admins only
-      const { data: isAdmin, error: roleError } = await admin.rpc('has_role', {
-        _user_id: userId,
-        _role: 'admin',
-      });
-      if (roleError || !isAdmin) {
-        return json({ error: 'Not authorized to upload platform assets' }, 403);
-      }
+      // Official assets are uploaded directly by admins so storage re-checks
+      // the admin role at write time; no reusable upload link is issued.
+      return json({ error: 'Platform assets must be uploaded directly by an admin' }, 403);
     } else if (prefix !== userId) {
       // Everyone else may only write inside their own user-id folder
       return json({ error: 'You can only upload to your own folder' }, 403);

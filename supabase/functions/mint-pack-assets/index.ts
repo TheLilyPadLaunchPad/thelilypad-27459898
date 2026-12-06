@@ -286,7 +286,9 @@ Deno.serve(async (req) => {
     }
     const umi = makeUmi();
     const platformAuthority = umi.identity.publicKey.toString();
-    if (pack.mint_authority && pack.mint_authority !== platformAuthority) {
+    // Only packs deployed by the platform (server-written mint authority) may
+    // be minted with the platform key; creator-supplied targets are refused.
+    if (pack.mint_authority !== platformAuthority) {
       return fail(phase, new Error("This pack must be redeployed before delivery"), 409);
     }
 

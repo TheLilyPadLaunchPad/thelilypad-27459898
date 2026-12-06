@@ -208,7 +208,17 @@ Deno.serve(async (req) => {
       }
 
       case 'get_volume_stats': {
-        // Public read - no auth required
+        // Built from owner-only trading records, so only verified admins may read it.
+        const { userId, error: authError } = await authenticateRequest(req, supabaseAuth);
+        if (authError || !userId) {
+          return new Response(JSON.stringify({ error: 'Authentication required' }),
+            { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        }
+        const { data: isAdmin, error: roleError } = await supabase.rpc('has_role', { _user_id: userId, _role: 'admin' });
+        if (roleError || !isAdmin) {
+          return new Response(JSON.stringify({ error: 'Admin access required' }),
+            { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        }
         const result = await getVolumeStats(supabase, data?.period || '24h');
         return new Response(JSON.stringify(result), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },

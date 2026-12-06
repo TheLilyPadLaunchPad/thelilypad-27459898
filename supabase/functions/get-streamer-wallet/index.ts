@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
 
     const { data: profile, error: profileError } = await supabase
       .from('streamer_profiles')
-      .select('payout_wallet_address, sol_wallet_address, display_name')
+      .select('sol_wallet_address, display_name')
       .eq('user_id', streamer_user_id)
       .maybeSingle();
 
@@ -79,8 +79,9 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Return the wallet address for tipping (prefer SOL wallet, fallback to payout wallet)
-    const walletAddress = profile.sol_wallet_address || profile.payout_wallet_address;
+    // Only the streamer's public tipping wallet is ever returned; the private
+    // payout wallet stays owner-only and is never read here.
+    const walletAddress = profile.sol_wallet_address;
 
     if (!walletAddress) {
       return new Response(
