@@ -13,8 +13,8 @@ export function SolanaWalletGuide() {
       <div className="mt-4 space-y-4 text-sm">
         <p className="text-muted-foreground">A Solana wallet holds your collectibles and lets you approve your wallet link. Choose an official download below.</p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Button variant="outline" asChild><a href="https://phantom.com/download" target="_blank" rel="noopener noreferrer">Get Phantom <ExternalLink className="ml-2 h-4 w-4" /></a></Button>
-          <Button variant="outline" asChild><a href="https://solflare.com/download/" target="_blank" rel="noopener noreferrer">Get Solflare <ExternalLink className="ml-2 h-4 w-4" /></a></Button>
+          <Button variant="outline" className="border-border text-foreground" asChild><a href="https://phantom.com/download" target="_blank" rel="noopener noreferrer">Get Phantom <ExternalLink className="ml-2 h-4 w-4" /></a></Button>
+          <Button variant="outline" className="border-border text-foreground" asChild><a href="https://solflare.com/download/" target="_blank" rel="noopener noreferrer">Get Solflare <ExternalLink className="ml-2 h-4 w-4" /></a></Button>
         </div>
         <ol className="list-decimal space-y-2 pl-5 text-muted-foreground">
           <li>Install the wallet on your phone or in your browser and create a wallet.</li>

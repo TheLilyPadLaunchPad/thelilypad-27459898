@@ -293,7 +293,8 @@
             "enum": [
               "existing_profile_moved",
               "already_linked",
-              "no_profile"
+              "no_profile",
+              "created"
             ],
             "type": "string"
           }

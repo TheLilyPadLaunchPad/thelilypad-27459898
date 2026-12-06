@@ -1,6 +1,6 @@
 # Task Roadmap
 
-- [ ] Add the official Solana wallet guide and signature-verified inline profile setup in the wait room; validate saved readback and preserve existing-profile linking.
+- [x] Add official Solana wallet guide and signature-verified inline waitroom profile setup; phone/desktop guide checked, 22 tests pass, live synthetic Solana signature confirms saved readback, rejection and non-overwriting retry. Real wallet approval remains the existing separate verification task.
 
 - [x] Replace whitelist pass and registration preview with the uploaded lake artwork and original frog; desktop/mobile preview and isolated PNG export verified, seven eligibility/analytics tests pass. Real-wallet onboarding remains the existing separate verification task.
 
