@@ -24,6 +24,7 @@ import { authUrl } from '@/lib/guestEntry';
 import { useWhitelistEligibility } from '@/hooks/useWhitelistEligibility';
 import { AccountWalletSteps } from '@/components/account/AccountWalletSteps';
 import { AsciiBackground } from '@/components/waitroom/AsciiBackground';
+import { SolanaWalletGuide } from '@/components/waitroom/SolanaWalletGuide';
 
 interface ChatMessage {
   id: string;
@@ -200,11 +201,12 @@ export default function WaitRoom() {
               <p className="text-sm text-muted-foreground">Sign in with your email, connect your wallet, and save it to your account to join the whitelist.</p>
               {whitelistError && <p role="alert" className="text-sm text-destructive">Unable to confirm your wallet registration. Please try again.</p>}
               {checkingWhitelist && <p role="status" className="text-sm text-muted-foreground">Checking your wallet registration…</p>}
-              <AccountWalletSteps returnTo="/waitroom" onSignInClick={() => {
+              <AccountWalletSteps inlineProfile returnTo="/waitroom" onSignInClick={() => {
                 try {
                   window.__lovableEvents?.track?.('project.whitelist_claim_attempted', { entry_point: 'waitroom_wl' });
                 } catch { /* Continue sign-in when analytics is unavailable. */ }
               }} />
+              <SolanaWalletGuide />
               </div>
             </div>}
 

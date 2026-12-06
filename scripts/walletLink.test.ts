@@ -1,12 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildWalletLinkMessage } from '../src/lib/walletLink';
-import { decideWalletLink, validateWalletLinkMessage, LINK_MAX_AGE_MS } from '../supabase/functions/_shared/walletLinkPolicy';
+import { decideWalletLink, validateWalletLinkMessage, LINK_MAX_AGE_MS, newWalletProfile } from '../supabase/functions/_shared/walletLinkPolicy';
 
 const me = '11111111-1111-1111-1111-111111111111';
 const other = '22222222-2222-2222-2222-222222222222';
 const wallet = 'So1anaWa11etAddre55';
 const now = Date.parse('2026-11-26T09:00:00Z');
+
+test('new waitroom profiles belong to the verified account and wallet without granting roles', () => {
+  assert.deepEqual(newWalletProfile(me, wallet, '  Lily Member  '), {
+    user_id: me, wallet_address: wallet, display_name: 'Lily Member',
+    is_collector: true, is_creator: false, is_streamer: false, profile_setup_completed: true,
+  });
+});
+
+test('new profile names must have between 1 and 50 characters', () => {
+  assert.throws(() => newWalletProfile(me, wallet, ' '));
+  assert.throws(() => newWalletProfile(me, wallet, 'a'.repeat(51)));
+  assert.equal(newWalletProfile(me, wallet, 'a'.repeat(50)).display_name.length, 50);
+});
 
 test('the app builds the exact message the backend accepts', () => {
   assert.equal(validateWalletLinkMessage(buildWalletLinkMessage(me, wallet, new Date(now)), { userId: me, wallet, now }), null);

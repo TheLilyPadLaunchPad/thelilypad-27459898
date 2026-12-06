@@ -4,6 +4,15 @@
 export const LINK_MAX_AGE_MS = 10 * 60 * 1000;
 export const LINK_PREFIX = "The Lily Pad wallet link";
 
+/** Only allow editable basic fields when creating a signature-verified member profile. */
+export function newWalletProfile(userId: string, wallet: string, displayName: unknown) {
+  if (typeof displayName !== "string" || !displayName.trim() || displayName.trim().length > 50) {
+    throw new Error("Enter a display name between 1 and 50 characters.");
+  }
+  return { user_id: userId, wallet_address: wallet, display_name: displayName.trim(),
+    is_collector: true, is_creator: false, is_streamer: false, profile_setup_completed: true };
+}
+
 export function validateWalletLinkMessage(
   message: string,
   expected: { userId: string; wallet: string; now: number },

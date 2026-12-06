@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyMessage, isAddress } from "npm:viem@2";
 import bs58 from "npm:bs58@6";
-import { decideWalletLink, validateWalletLinkMessage } from "../_shared/walletLinkPolicy.ts";
+import { decideWalletLink, validateWalletLinkMessage, newWalletProfile } from "../_shared/walletLinkPolicy.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -31,7 +31,7 @@ Deno.serve(async (req) => {
     const user = caller?.user;
     if (callerError || !user || user.is_anonymous || !user.email) return json({ error: "Sign in with your email first" }, 401);
 
-    const { chain, address, message, signature } = await req.json();
+    const { chain, address, message, signature, displayName } = await req.json();
     if ((chain !== "solana" && chain !== "evm") || typeof address !== "string" || address.length > 64 ||
         typeof message !== "string" || message.length > 400 || typeof signature !== "string" || signature.length > 300)
       return json({ error: "Invalid request" }, 400);
@@ -73,10 +73,22 @@ Deno.serve(async (req) => {
 
     if (decision === "wallet_taken") return json({ error: "This wallet is already linked to another account." }, 409);
     if (decision === "account_has_other_wallet") return json({ error: "Your account already has a different wallet linked." }, 409);
+    if (decision === "no_profile" && displayName !== undefined) {
+      let fields;
+      try { fields = newWalletProfile(user.id, address, displayName); }
+      catch (e) { return json({ error: e instanceof Error ? e.message : "Invalid display name" }, 400); }
+      // Insert, never upsert: a concurrent registration cannot overwrite an existing profile.
+      const { data: created, error: createError } = await admin.from("user_profiles").insert(fields).select("id").single();
+      if (createError?.code === "23505") return json({ error: "A profile was just registered. Please try linking again." }, 409);
+      if (createError) throw createError;
+      if (!created) throw new Error("Profile was not saved");
+      return json({ status: "created" });
+    }
     if (decision === "claim") {
-      let update = admin.from("user_profiles").update({ user_id: user.id }).eq("id", walletProfile!.id);
+      if (!walletProfile) throw new Error("Missing profile to claim");
+      let update = admin.from("user_profiles").update({ user_id: user.id }).eq("id", walletProfile.id);
       // Guard against a concurrent claim changing the owner between read and write.
-      update = walletProfile!.user_id === null ? update.is("user_id", null) : update.eq("user_id", walletProfile!.user_id);
+      update = walletProfile.user_id === null ? update.is("user_id", null) : update.eq("user_id", walletProfile.user_id);
       const { data: moved, error: moveError } = await update.select("id");
       if (moveError) throw moveError;
       if (!moved?.length) return json({ error: "This wallet was just linked elsewhere. Please try again." }, 409);

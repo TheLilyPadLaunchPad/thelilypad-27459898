@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-export type WalletLinkStatus = 'already_linked' | 'claim' | 'no_profile';
+export type WalletLinkStatus = 'already_linked' | 'claim' | 'no_profile' | 'created';
 
 /** Must match the format checked by the `link-wallet` backend function. */
 export function buildWalletLinkMessage(userId: string, wallet: string, issuedAt: Date = new Date()): string {
@@ -12,6 +12,8 @@ export interface WalletLinkSigner {
   address: string;
   /** Solana provider (signMessage with bytes) or EIP-1193 provider (personal_sign). */
   provider: any;
+  /** Only used when the verified wallet has no saved profile. */
+  displayName?: string;
 }
 
 const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -33,7 +35,7 @@ export async function linkWalletToAccount(client: SupabaseClient<any>, signer: W
     signature = await signer.provider.request({ method: 'personal_sign', params: [toHex(message), signer.address] });
   }
   const { data, error } = await client.functions.invoke('link-wallet', {
-    body: { chain: signer.chain, address: signer.address, message, signature },
+    body: { chain: signer.chain, address: signer.address, message, signature, ...(signer.displayName ? { displayName: signer.displayName } : {}) },
   });
   if (error) {
     let detail: string | undefined;
