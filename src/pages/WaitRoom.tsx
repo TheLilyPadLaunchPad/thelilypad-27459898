@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Send, Users, Copy, Share2, Trophy, ExternalLink, FlaskConical, Lock, ArrowRight, Medal, Star } from 'lucide-react';
+import { Send, Smile, Users, Copy, Share2, Trophy, ExternalLink, FlaskConical, Lock, ArrowRight, Medal, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -8,6 +8,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
@@ -39,6 +40,8 @@ export default function WaitRoom() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const messageInputRef = useRef<HTMLInputElement>(null);
   const [onlineCount, setOnlineCount] = useState(1);
   const [topReferrers, setTopReferrers] = useState<{ display_name: string | null; avatar_url: string | null; count: number }[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -99,8 +102,23 @@ export default function WaitRoom() {
 
   // Auto-scroll
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const viewport = scrollRef.current?.closest('[data-radix-scroll-area-viewport]');
+    viewport?.scrollTo({ top: viewport.scrollHeight });
   }, [messages]);
+
+  const insertEmoji = (emoji: string) => {
+    const input = messageInputRef.current;
+    const start = input?.selectionStart ?? newMessage.length;
+    const end = input?.selectionEnd ?? start;
+    const next = newMessage.slice(0, start) + emoji + newMessage.slice(end);
+    if (next.length > 500) return;
+    setNewMessage(next);
+    setEmojiOpen(false);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
 
   const handleSend = async () => {
     if (!newMessage.trim() || !profile) return;
@@ -141,7 +159,7 @@ export default function WaitRoom() {
     <div className="waitroom-dark relative isolate min-h-screen bg-background text-foreground">
       <AsciiBackground />
       <Navbar />
-      <main className="container mx-auto px-4 pt-24 pb-12">
+      <main className="container mx-auto px-4 pt-24 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12">
 
         {/* Beta Mode Banner */}
         <AnimatePresence>
@@ -309,24 +327,24 @@ export default function WaitRoom() {
           </div>
 
           {/* Chat area */}
-          <div className="lg:col-span-2">
-            <Card className="border-border/50 bg-card/35 h-[calc(100vh-12rem)]">
-              <div className="p-4 border-b border-border/50 flex items-center justify-between">
-                <div className="flex items-center gap-3">
+          <div className="lg:col-span-2 min-w-0">
+            <Card aria-label="Wait room chat" className="border-border/50 bg-card/35 flex flex-col overflow-hidden h-[clamp(360px,65dvh,720px)] md:h-[max(400px,calc(100dvh-12rem))]">
+              <div className="p-3 sm:p-4 shrink-0 border-b border-border/50 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                   <LilyPadLogo size={32} />
-                  <div>
-                    <h2 className="font-bold text-lg">The Lily Pad Wait Room</h2>
+                  <div className="min-w-0">
+                    <h2 className="font-bold text-base sm:text-lg">The Lily Pad Wait Room</h2>
                     <p className="text-xs text-muted-foreground">Hang out while we get everything ready 🐸</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <div className="flex items-center gap-2 text-xs sm:text-sm text-muted-foreground shrink-0">
                   <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
                   <Users className="w-4 h-4" />
                   <span>{onlineCount} online</span>
                 </div>
               </div>
 
-              <ScrollArea className="flex-1 h-[calc(100%-8rem)]">
+              <ScrollArea className="flex-1 min-h-0">
                 <div className="p-4 space-y-3">
                   {messages.length === 0 && (
                     <div className="text-center text-muted-foreground py-12">
@@ -364,19 +382,36 @@ export default function WaitRoom() {
                 </div>
               </ScrollArea>
 
-              <div className="p-4 border-t border-border/50">
+              <div className="p-3 sm:p-4 shrink-0 border-t border-border/50 bg-card">
                 <form
                   onSubmit={(e) => { e.preventDefault(); handleSend(); }}
-                  className="flex gap-2"
+                  className="flex items-center gap-2"
                 >
+                  <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
+                    <PopoverTrigger asChild>
+                      <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label="Choose an emoji" title="Choose an emoji" disabled={sending}>
+                        <Smile className="w-5 h-5" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent side="top" align="start" className="w-64 p-3" onCloseAutoFocus={(event) => event.preventDefault()}>
+                      <div className="grid grid-cols-5 gap-1" aria-label="Basic emojis">
+                        {['😀', '😂', '🥰', '😎', '🥳', '👋', '👍', '👏', '🙌', '🙏', '❤️', '🔥', '🎉', '🚀', '🐸'].map((emoji) => (
+                          <Button key={emoji} type="button" variant="ghost" size="icon" className="text-xl" aria-label={`Insert ${emoji}`} onClick={() => insertEmoji(emoji)}>{emoji}</Button>
+                        ))}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
                   <Input
+                    ref={messageInputRef}
+                    aria-label="Chat message"
+                    className="min-w-0 flex-1 text-base md:text-sm"
                     value={newMessage}
                     onChange={(e) => setNewMessage(e.target.value)}
                     placeholder="Type a message..."
                     maxLength={500}
                     disabled={sending}
                   />
-                  <Button type="submit" disabled={sending || !newMessage.trim()} size="icon">
+                  <Button type="submit" disabled={sending || !newMessage.trim()} size="icon" className="shrink-0" aria-label="Send message">
                     <Send className="w-4 h-4" />
                   </Button>
                 </form>

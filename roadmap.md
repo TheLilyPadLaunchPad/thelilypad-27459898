@@ -1,5 +1,7 @@
 # Task Roadmap
 
+- [x] Resize mobile waitroom chat clear of bottom navigation and add a basic emoji picker; 390×844, 595×571 and desktop browser checks confirm navigation clearance, emoji insertion and no runtime errors.
+
 - [x] Add official Solana wallet guide and signature-verified inline waitroom profile setup; phone/desktop guide checked, 22 tests pass, live synthetic Solana signature confirms saved readback, rejection and non-overwriting retry. Real wallet approval remains the existing separate verification task.
 
 - [x] Replace whitelist pass and registration preview with the uploaded lake artwork and original frog; desktop/mobile preview and isolated PNG export verified, seven eligibility/analytics tests pass. Real-wallet onboarding remains the existing separate verification task.
