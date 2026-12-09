@@ -22,6 +22,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { useWallet } from "@/providers/WalletProvider";
+import { listingNetworkForWallet } from "@/lib/marketplaceNetwork";
 import { SECONDARY_MARKETPLACE_ENABLED } from "@/config/featureFlags";
 import { ComingSoon } from "@/components/ComingSoon";
 import { useSolanaMarketplace } from "@/hooks/useSolanaMarketplace";
@@ -78,7 +79,7 @@ export function ListNFTModal({ nft, open, onOpenChange, onSuccess }: ListNFTModa
   const [error, setError] = useState<string | null>(null);
 
   // Authoritative chain source: wallet chainType (not URL param or collection.chain)
-  const { chainType } = useWallet();
+  const { chainType, network } = useWallet();
   const { approveListing } = useSolanaMarketplace();
   // Derive the chain: wallet chainType could be wrong if exploring other chain's NFTs.
   // Use collection chain, then fallback.
@@ -117,6 +118,8 @@ export function ListNFTModal({ nft, open, onOpenChange, onSuccess }: ListNFTModa
       // Solana: seller signs an on-chain approval so the marketplace can hand
       // the NFT to the buyer once their payment is verified. NFT stays in wallet.
       let delegateTx: string | null = null;
+      // Recorded once at listing time; the sale is later checked on this same network.
+      const listingNetwork = resolvedChain === 'solana' ? listingNetworkForWallet(network) : 'mainnet';
       if (resolvedChain === 'solana') {
         setListingStatus('approving');
         delegateTx = await approveListing(nftIdentifier);
@@ -137,7 +140,7 @@ export function ListNFTModal({ nft, open, onOpenChange, onSuccess }: ListNFTModa
           expires_at: expiresAt?.toISOString() || null,
           tx_hash: onChainResult?.hash || null,
           delegate_tx: delegateTx,
-          marketplace_id: onChainResult?.offerIndex || null,
+          network: listingNetwork,
           status: 'active',
         }]);
 

@@ -18,6 +18,7 @@ import { createUmi } from "npm:@metaplex-foundation/umi-bundle-defaults@1.4.1";
 import { keypairIdentity, publicKey } from "npm:@metaplex-foundation/umi@1.4.1";
 import { mplCore, fetchAsset, transferV1 } from "npm:@metaplex-foundation/mpl-core@1.7.0";
 import bs58 from "npm:bs58@6.0.0";
+import { assertNetworkAccess, listingNetwork, solanaRpcUrl, soldStatus, type ListingNetwork } from "../_shared/marketplaceNetwork.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,15 +33,12 @@ const PLATFORM_FEE_BPS = 200n; // 2% secondary platform fee
 const MAX_ROYALTY_BPS = 1000n; // cap creator royalty at 10%
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,90}$/;
 
-function rpcUrl() {
-  const k = Deno.env.get("HELIUS_API_KEY");
-  return k ? `https://mainnet.helius-rpc.com/?api-key=${k}` : "https://api.mainnet-beta.solana.com";
-}
+const rpcUrl = (network: ListingNetwork) => solanaRpcUrl(network, Deno.env.get("HELIUS_API_KEY"));
 
-function makeUmi() {
+function makeUmi(network: ListingNetwork) {
   const raw = Deno.env.get("TREASURY_PRIVATE_KEY");
   if (!raw) throw new Error("Marketplace signer is not configured");
-  const umi = createUmi(rpcUrl()).use(mplCore());
+  const umi = createUmi(rpcUrl(network)).use(mplCore());
   const secret = raw.trim().startsWith("[") ? Uint8Array.from(JSON.parse(raw)) : bs58.decode(raw.trim());
   umi.use(keypairIdentity(umi.eddsa.createKeypairFromSecretKey(secret)));
   return umi;
@@ -96,10 +94,10 @@ async function loadQuote(admin: any, umi: any, listingId: string, buyer: string)
   return { listing, assetId, collectionAddr, price, fee, royalty, sellerAmt, recipients };
 }
 
-async function verifyPayment(signature: string, buyer: string, listingId: string, recipients: any[]) {
+async function verifyPayment(network: ListingNetwork, signature: string, buyer: string, listingId: string, recipients: any[]) {
   let tx: any = null;
   for (let i = 0; i < 6 && !tx; i++) {
-    const res = await fetch(rpcUrl(), {
+    const res = await fetch(rpcUrl(network), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTransaction",
@@ -134,9 +132,9 @@ Deno.serve(async (req) => {
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const body = await req.json().catch(() => ({}));
     const action = String(body.action || "");
-    const umi = makeUmi();
 
     if (action === "config") {
+      const umi = makeUmi("mainnet");
       return json({ ok: true, delegate: String(umi.identity.publicKey), platformFeeBps: Number(PLATFORM_FEE_BPS) });
     }
 
@@ -150,10 +148,21 @@ Deno.serve(async (req) => {
     const buyer = String(body.buyer || "");
     if (!/^[0-9a-f-]{36}$/i.test(listingId) || !BASE58.test(buyer)) return json({ ok: false, error: "Invalid request" }, 400);
 
+    // The listing's own network decides where the sale is checked and delivered.
+    const { data: row } = await admin.from("nft_listings").select("network").eq("id", listingId).maybeSingle();
+    if (!row) return json({ ok: false, error: "Listing not found" }, 404);
+    const network = listingNetwork(row.network);
+    if (network !== "mainnet") {
+      const { data: isAdmin } = await admin.rpc("has_role", { _user_id: user.id, _role: "admin" });
+      assertNetworkAccess(network, isAdmin === true);
+    }
+    const umi = makeUmi(network);
+
     if (action === "quote") {
       const q = await loadQuote(admin, umi, listingId, buyer);
       return json({
         ok: true,
+        network,
         memo: `TheLilyPad:v1:marketplace:buy:listing=${listingId}`,
         recipients: q.recipients.map((r) => ({ ...r, lamports: r.lamports.toString() })),
         price: toSol(q.price), platformFee: toSol(q.fee), royalty: toSol(q.royalty), sellerProceeds: toSol(q.sellerAmt),
@@ -172,14 +181,14 @@ Deno.serve(async (req) => {
         if (prior.buyer_id !== user.id || prior.buyer_address !== buyer) {
           return json({ ok: false, error: "Payment already used" }, 409);
         }
-        if (prior.status === "sold") return json({ ok: true, deliveryTx: prior.delivery_tx });
+        if (prior.status === "sold" || prior.status === "test_sold") return json({ ok: true, deliveryTx: prior.delivery_tx });
         if (prior.status !== "delivery_failed") return json({ ok: false, error: "Purchase is still processing" }, 409);
       }
 
       let q;
       if (!prior) {
         q = await loadQuote(admin, umi, listingId, buyer);
-        await verifyPayment(signature, buyer, listingId, q.recipients);
+        await verifyPayment(network, signature, buyer, listingId, q.recipients);
         const { data: locked } = await admin.from("nft_listings")
           .update({ status: "settling", payment_tx: signature, buyer_id: user.id, buyer_address: buyer,
             royalty_amount: toSol(q.royalty), platform_fee_amount: toSol(q.fee), seller_proceeds: toSol(q.sellerAmt) })
@@ -200,7 +209,7 @@ Deno.serve(async (req) => {
           ...(q.collectionAddr ? { collection: publicKey(q.collectionAddr) } : {}),
         }).sendAndConfirm(umi);
         const deliveryTx = bs58.encode(res.signature);
-        await admin.from("nft_listings").update({ status: "sold", sold_at: new Date().toISOString(), delivery_tx: deliveryTx, tx_hash: signature, delivery_error: null }).eq("id", listingId);
+        await admin.from("nft_listings").update({ status: soldStatus(network), sold_at: new Date().toISOString(), delivery_tx: deliveryTx, tx_hash: signature, delivery_error: null }).eq("id", listingId);
         await admin.from("minted_nfts").update({ owner_address: buyer, owner_id: user.id }).eq("id", q.listing.nft_id);
         return json({ ok: true, deliveryTx });
       } catch (e) {

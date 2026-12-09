@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useWallet } from "@/providers/WalletProvider";
 import { getSolanaRpcUrl, initializeUmi } from "@/config/solana";
 import { createMemoInstruction } from "@/lib/solanaProtocol";
+import { networkMismatch } from "@/lib/marketplaceNetwork";
 
 async function call(body: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke("marketplace-purchase", { body });
@@ -52,6 +53,9 @@ export function useSolanaMarketplace() {
     const buyer = provider.publicKey.toBase58();
     onStage?.("Checking listing…");
     const quote = await call({ action: "quote", listingId, buyer });
+    // Never send a payment on a different network than the listing lives on.
+    const mismatch = networkMismatch(quote.network, network);
+    if (mismatch) throw new Error(mismatch);
 
     const connection = new Connection(getSolanaRpcUrl(network || "mainnet"), "confirmed");
     const tx = new Transaction();
@@ -86,8 +90,11 @@ export function useSolanaMarketplace() {
   const getQuote = useCallback(async (listingId: string) => {
     const provider = getSolanaProvider();
     if (!provider?.publicKey) throw new Error("Connect your Solana wallet");
-    return call({ action: "quote", listingId, buyer: provider.publicKey.toBase58() });
-  }, [getSolanaProvider]);
+    const quote = await call({ action: "quote", listingId, buyer: provider.publicKey.toBase58() });
+    const mismatch = networkMismatch(quote.network, network);
+    if (mismatch) throw new Error(mismatch);
+    return quote;
+  }, [getSolanaProvider, network]);
 
   return { approveListing, buyListing, retryDelivery, getQuote };
 }

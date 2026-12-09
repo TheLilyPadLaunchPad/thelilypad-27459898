@@ -156,6 +156,7 @@ export function BuyNFTModal({ listing, open, onOpenChange, onSuccess }: BuyNFTMo
 
           {chainId === 'solana' && quote && (
             <div className="rounded-lg border p-3 text-sm space-y-1">
+              {quote.network === 'devnet' && <p className="text-xs font-medium text-muted-foreground">Devnet test listing — paid with test SOL</p>}
               <div className="flex justify-between"><span className="text-muted-foreground">Seller receives</span><span>{quote.sellerProceeds} SOL</span></div>
               {quote.royalty > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Creator royalty</span><span>{quote.royalty} SOL</span></div>}
               <div className="flex justify-between"><span className="text-muted-foreground">Platform fee (2%)</span><span>{quote.platformFee} SOL</span></div>

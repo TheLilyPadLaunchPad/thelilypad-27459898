@@ -169,6 +169,13 @@
       "when": 1796596337543,
       "tag": "0023_selected_moderation_buyback_pack_privacy_security",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796789036087,
+      "tag": "0024_marketplace_listing_network",
+      "breakpoints": true
     }
   ]
 }

@@ -2278,6 +2278,7 @@ export type Database = {
           delivery_tx: string | null
           expires_at: string | null
           id: string
+          network: string
           nft_id: string
           payment_tx: string | null
           platform_fee_amount: number | null
@@ -2303,6 +2304,7 @@ export type Database = {
           delivery_tx?: string | null
           expires_at?: string | null
           id?: string
+          network?: string
           nft_id: string
           payment_tx?: string | null
           platform_fee_amount?: number | null
@@ -2327,6 +2329,7 @@ export type Database = {
           delivery_tx?: string | null
           expires_at?: string | null
           id?: string
+          network?: string
           nft_id?: string
           payment_tx?: string | null
           platform_fee_amount?: number | null
