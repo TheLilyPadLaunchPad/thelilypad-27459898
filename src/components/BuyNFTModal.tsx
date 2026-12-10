@@ -48,7 +48,7 @@ interface BuyNFTModalProps {
 }
 
 export function BuyNFTModal({ listing, open, onOpenChange, onSuccess }: BuyNFTModalProps) {
-  const { address } = useWallet();
+  const { address, network } = useWallet();
   const solanaTransfer = useSolanaCoreTransfer();
   const monadTransfer = useMonadTransfer();
   const [isSuccess, setIsSuccess] = useState(false);
@@ -69,7 +69,7 @@ export function BuyNFTModal({ listing, open, onOpenChange, onSuccess }: BuyNFTMo
     if (!open || !listing || !address || chainId !== 'solana' || listing.seller_address === address) return;
     market.getQuote(listing.id).then(setQuote).catch((e) => setQuoteError(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, listing?.id, address, chainId]);
+  }, [open, listing?.id, address, chainId, network]);
 
   const isLoading = solanaTransfer.isLoading || monadTransfer.isLoading || tx.isBusy;
 
