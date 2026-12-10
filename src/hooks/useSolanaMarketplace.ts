@@ -57,7 +57,7 @@ export function useSolanaMarketplace() {
     const mismatch = networkMismatch(quote.network, network);
     if (mismatch) throw new Error(mismatch);
 
-    const connection = new Connection(getSolanaRpcUrl(network || "mainnet"), "confirmed");
+    const connection = new Connection(getSolanaRpcUrl(quote.network === "devnet" ? "devnet" : "mainnet"), "confirmed");
     const tx = new Transaction();
     for (const r of quote.recipients) {
       tx.add(SystemProgram.transfer({ fromPubkey: provider.publicKey, toPubkey: new PublicKey(r.address), lamports: BigInt(r.lamports) }));
