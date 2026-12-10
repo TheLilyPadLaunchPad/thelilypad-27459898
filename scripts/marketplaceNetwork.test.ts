@@ -29,8 +29,8 @@ test('the wallet must be on the listing network before paying', () => {
   assert.equal(networkMismatch('devnet', 'devnet'), null);
   assert.equal(networkMismatch('mainnet', 'mainnet'), null);
   assert.equal(networkMismatch(undefined, null), null);
-  assert.match(networkMismatch('devnet', 'mainnet')!, /Solana Devnet/);
-  assert.match(networkMismatch('mainnet', 'devnet')!, /Solana Mainnet/);
+  assert.match(networkMismatch('devnet', 'mainnet') ?? '', /Solana Devnet/);
+  assert.match(networkMismatch('mainnet', 'devnet') ?? '', /Solana Mainnet/);
 });
 
 test('new listings record the wallet network; Solana testnet is not a marketplace network', () => {

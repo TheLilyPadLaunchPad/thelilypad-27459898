@@ -34,3 +34,5 @@
 - Waitroom chat uses a bounded flex column with an independently scrolling message viewport and mobile navigation clearance; new messages must not scroll the surrounding page.
 - Server lookups that spend a paid provider (Helius holdings/history, Pinata pinning) are bound to non-guest accounts and, for wallet targets, to wallets saved on the caller's account via `getCallerWallets`; shop pack mint targets are written only by the server deploy, and official `platform/` shop files upload directly so storage re-checks the admin role at write time.
 - Outcomes that affect a person (own chat ban, own collection's buyback enrolment, reports about own clips or comments) cannot be decided by that person, even as an admin; clip analytics count signed-in members only, capped per member, with one uniform reply.
+
+- Solana marketplace quote, payment verification, delivery and retries use the immutable listing network, never a client-selected RPC; devnet creation and purchases require a verified admin, test listings stay hidden from members and test sales use `test_sold` so they do not inflate real sales totals.

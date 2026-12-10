@@ -1,5 +1,8 @@
 # Task Roadmap
 
+- [x] Enable admin-only Solana Devnet marketplace listing, quote, payment verification and delivery; test listings and sales stay separate from real ones. Seven new tests and five related access tests pass; deployed service config returns 200, invalid input 400 and unsigned quote 401.
+- [ ] Verify real-wallet Solana Devnet marketplace buying and delivery: requires admin wallet approval and two distinct wallets (a seller cannot buy their own listing).
+
 - [x] Resize mobile waitroom chat clear of bottom navigation and add a basic emoji picker; 390×844, 595×571 and desktop browser checks confirm navigation clearance, emoji insertion and no runtime errors.
 
 - [x] Add official Solana wallet guide and signature-verified inline waitroom profile setup; phone/desktop guide checked, 22 tests pass, live synthetic Solana signature confirms saved readback, rejection and non-overwriting retry. Real wallet approval remains the existing separate verification task.

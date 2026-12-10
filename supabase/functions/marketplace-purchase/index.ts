@@ -13,18 +13,20 @@
  *
  * A payment signature can only ever be redeemed once.
  */
-import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { createClient } from "npm:@supabase/supabase-js@2";
 import { createUmi } from "npm:@metaplex-foundation/umi-bundle-defaults@1.4.1";
 import { keypairIdentity, publicKey } from "npm:@metaplex-foundation/umi@1.4.1";
 import { mplCore, fetchAsset, transferV1 } from "npm:@metaplex-foundation/mpl-core@1.7.0";
 import bs58 from "npm:bs58@6.0.0";
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { z } from "npm:zod@3.23.8";
 import { assertNetworkAccess, listingNetwork, solanaRpcUrl, soldStatus, type ListingNetwork } from "../_shared/marketplaceNetwork.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+const RequestSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("config") }),
+  z.object({ action: z.literal("quote"), listingId: z.string().uuid(), buyer: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/) }),
+  z.object({ action: z.literal("settle"), listingId: z.string().uuid(), buyer: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/), signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,90}$/) }),
+]);
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
@@ -86,7 +88,7 @@ async function loadQuote(admin: any, umi: any, listingId: string, buyer: string)
 
   const recipients = [
     { role: "seller", address: listing.seller_address, lamports: sellerAmt },
-    ...(royalty > 0n ? [{ role: "royalty", address: creator!, lamports: royalty }] : []),
+    ...(royalty > 0n && creator ? [{ role: "royalty", address: creator, lamports: royalty }] : []),
     { role: "platform", address: treasury, lamports: fee },
   ].filter((r) => r.lamports > 0n);
 
@@ -128,19 +130,24 @@ async function verifyPayment(network: ListingNetwork, signature: string, buyer: 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
-    const url = Deno.env.get("SUPABASE_URL")!;
-    const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const body = await req.json().catch(() => ({}));
-    const action = String(body.action || "");
+    const url = Deno.env.get("SUPABASE_URL");
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!url || !serviceKey || !anonKey) return json({ ok: false, error: "Marketplace is not configured" }, 503);
+    const admin = createClient(url, serviceKey);
+    const parsed = RequestSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return json({ ok: false, error: "Invalid request", fields: parsed.error.flatten().fieldErrors }, 400);
+    const body = parsed.data;
+    const action = body.action;
 
-    if (action === "config") {
+    if (body.action === "config") {
       const umi = makeUmi("mainnet");
       return json({ ok: true, delegate: String(umi.identity.publicKey), platformFeeBps: Number(PLATFORM_FEE_BPS) });
     }
 
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) return json({ ok: false, error: "Sign in to buy" }, 401);
-    const userClient = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authHeader } } });
+    const userClient = createClient(url, anonKey, { global: { headers: { Authorization: authHeader } } });
     const { data: { user } } = await userClient.auth.getUser();
     if (!user) return json({ ok: false, error: "Sign in to buy" }, 401);
 
@@ -170,7 +177,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "settle") {
-      const signature = String(body.signature || "");
+      const signature = String(body.action === "settle" ? body.signature : "");
       if (!BASE58.test(signature)) return json({ ok: false, error: "Invalid signature" }, 400);
 
       // Idempotent retry: already settled with this payment.
