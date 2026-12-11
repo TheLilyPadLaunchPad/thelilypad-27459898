@@ -117,6 +117,9 @@ export const useSolanaMint = () => {
                 owner_id: userId || null,
                 token_id: tokenIndex,
                 tx_hash: mintAddress,
+                // The marketplace approves and delivers by this exact asset address.
+                asset_id: mintAddress,
+                chain: 'solana',
                 attributes: [],
                 is_revealed: true,
             });

@@ -89,6 +89,11 @@ export const ListingsGrid: React.FC<ListingsGridProps> = ({
                 <Tag className="w-2.5 h-2.5 mr-0.5" />
                 Sale
               </Badge>
+              {listing.network === 'devnet' && (
+                <Badge variant="secondary" className="absolute top-2 left-2 text-[10px] px-1.5 py-0.5">
+                  Devnet test
+                </Badge>
+              )}
             </div>
 
             <CardHeader className="pb-1 px-3 pt-2">

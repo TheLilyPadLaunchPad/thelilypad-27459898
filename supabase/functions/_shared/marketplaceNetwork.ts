@@ -24,3 +24,17 @@ export function assertNetworkAccess(network: ListingNetwork, isAdmin: boolean): 
 export function soldStatus(network: ListingNetwork): "sold" | "test_sold" {
   return network === "devnet" ? "test_sold" : "sold";
 }
+
+/** Smallest balance the delivery wallet needs to pay the network fee for handing over an NFT. */
+export const MIN_DELIVERY_LAMPORTS = 1_000_000n;
+
+/**
+ * The marketplace wallet pays the network fee when it sends the NFT to the buyer.
+ * Returns a message when it cannot, so a buyer is stopped before paying.
+ */
+export function deliveryFundingError(network: ListingNetwork, lamports: bigint, wallet: string): string | null {
+  if (lamports >= MIN_DELIVERY_LAMPORTS) return null;
+  return network === "devnet"
+    ? `The marketplace delivery wallet has no test SOL on Devnet, so it can't send the NFT. Send a little Devnet SOL to ${wallet} and try again.`
+    : "Purchases are paused for a moment while the marketplace is topped up. Please try again shortly.";
+}

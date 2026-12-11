@@ -47,6 +47,8 @@ export interface NFTListing {
   price: number;
   currency: string;
   chain: string;
+  /** 'devnet' marks an admin-only test listing. */
+  network?: string | null;
   created_at: string;
   expires_at: string | null;
   nft: {

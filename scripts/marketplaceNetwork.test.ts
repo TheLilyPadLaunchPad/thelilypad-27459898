@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test, before, after } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { assertNetworkAccess, listingNetwork, solanaRpcUrl, soldStatus } from '../supabase/functions/_shared/marketplaceNetwork';
+import { assertNetworkAccess, deliveryFundingError, listingNetwork, solanaRpcUrl, soldStatus } from '../supabase/functions/_shared/marketplaceNetwork';
 import { listingNetworkForWallet, networkMismatch } from '../src/lib/marketplaceNetwork';
 
 test('a devnet listing is checked and delivered on devnet, everything else on mainnet', () => {
@@ -23,6 +23,15 @@ test('only admins can buy a devnet listing', () => {
 test('devnet sales never count as real sales', () => {
   assert.equal(soldStatus('devnet'), 'test_sold');
   assert.equal(soldStatus('mainnet'), 'sold');
+});
+
+test('a buyer is stopped before paying when the delivery wallet cannot cover the hand-over fee', () => {
+  assert.equal(deliveryFundingError('devnet', 5_000_000n, 'Wallet1'), null);
+  assert.equal(deliveryFundingError('mainnet', 1_000_000n, 'Wallet1'), null);
+  assert.match(deliveryFundingError('devnet', 0n, 'Wallet1') ?? '', /Devnet SOL to Wallet1/);
+  const live = deliveryFundingError('mainnet', 0n, 'Wallet1') ?? '';
+  assert.match(live, /paused/);
+  assert.ok(!live.includes('Wallet1'));
 });
 
 test('the wallet must be on the listing network before paying', () => {

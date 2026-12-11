@@ -20,7 +20,7 @@ import { mplCore, fetchAsset, transferV1 } from "npm:@metaplex-foundation/mpl-co
 import bs58 from "npm:bs58@6.0.0";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
-import { assertNetworkAccess, listingNetwork, solanaRpcUrl, soldStatus, type ListingNetwork } from "../_shared/marketplaceNetwork.ts";
+import { assertNetworkAccess, deliveryFundingError, listingNetwork, solanaRpcUrl, soldStatus, type ListingNetwork } from "../_shared/marketplaceNetwork.ts";
 
 const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("config") }),
@@ -167,6 +167,10 @@ Deno.serve(async (req) => {
 
     if (action === "quote") {
       const q = await loadQuote(admin, umi, listingId, buyer);
+      // Stop before the buyer pays if the delivery wallet can't cover the hand-over fee.
+      const balance = await umi.rpc.getBalance(umi.identity.publicKey);
+      const unfunded = deliveryFundingError(network, balance.basisPoints, String(umi.identity.publicKey));
+      if (unfunded) return json({ ok: false, error: unfunded }, 503);
       return json({
         ok: true,
         network,
