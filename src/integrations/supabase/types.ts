@@ -1083,6 +1083,45 @@ export type Database = {
         }
         Relationships: []
       }
+      deploy_payments: {
+        Row: {
+          collection_id: string | null
+          created_at: string
+          lamports: number
+          network: string
+          payment_signature: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          collection_id?: string | null
+          created_at?: string
+          lamports: number
+          network: string
+          payment_signature: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          collection_id?: string | null
+          created_at?: string
+          lamports?: number
+          network?: string
+          payment_signature?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deploy_payments_collection_id_fkey"
+            columns: ["collection_id"]
+            isOneToOne: false
+            referencedRelation: "collections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       deploy_refunds: {
         Row: {
           collection_id: string | null

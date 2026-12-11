@@ -42,7 +42,7 @@ async function verifyPaid(signature: string, expectedSol: number, recipients: Se
   if (tx.meta?.err) throw new Error("Payment transaction failed on chain");
   const keys: any[] = tx.transaction?.message?.accountKeys ?? [];
   const payer = typeof keys[0] === "string" ? keys[0] : keys[0]?.pubkey;
-  if (!payer || !callerWallets.has(payer)) throw new Error("Payment must come from a wallet linked to your account");
+  if (!payer || !callerWallets.has(payer)) throw new Error("Payment must come from the wallet saved on your account");
   let received = 0;
   for (let i = 1; i < keys.length; i++) {
     const addr = typeof keys[i] === "string" ? keys[i] : keys[i]?.pubkey;

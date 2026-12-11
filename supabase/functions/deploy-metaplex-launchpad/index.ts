@@ -16,6 +16,7 @@
  * client/runtime-error report actually contains a cause.
  */
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { checkDeployPayment, SOLANA_SIGNATURE } from "../_shared/deployPayment.ts";
 import { createUmi } from "npm:@metaplex-foundation/umi-bundle-defaults@0.9.2";
 import {
   keypairIdentity,
@@ -252,6 +253,10 @@ Deno.serve(async (req) => {
 
   let phase = "init";
   let paymentVerified = false;
+  // True once this request holds the payment in the server-only ledger.
+  let paymentClaimed = false;
+  // True once the treasury-signed deploy transaction has been broadcast.
+  let onChainCreated = false;
   let paymentSignatureForRefund: string | undefined;
   let collectionIdForError: string | undefined;
   let supabaseServiceRoleOuter: any = null;
@@ -389,51 +394,39 @@ Deno.serve(async (req) => {
     // Verify creator pre-payment: SOL transfer with protocol memo from
     // creatorAddress → treasury. Required for any deploy that spends rent.
     phase = "verify-payment";
-    if (deployPaymentSignature) {
-      try {
-        const sigStr = String(deployPaymentSignature);
-        const txInfo = await fetch(rpcUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "getTransaction",
-            params: [sigStr, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }],
-          }),
-        }).then((r) => r.json());
-
-        const tx = txInfo?.result;
-        if (!tx) throw new Error("Pre-payment transaction not found on-chain");
-        if (tx.meta?.err) throw new Error("Pre-payment transaction failed on-chain");
-
-        const ixs: any[] = tx.transaction?.message?.instructions || [];
-        const transfer = ixs.find(
-          (i) => i.program === "system" && i.parsed?.type === "transfer",
-        );
-        if (!transfer) throw new Error("No SOL transfer found in pre-payment tx");
-        const info = transfer.parsed.info;
-        if (String(info.source) !== String(creatorAddress)) {
-          throw new Error("Pre-payment sender does not match creatorAddress");
-        }
-        if (String(info.destination) !== String(treasuryAddress)) {
-          throw new Error("Pre-payment recipient does not match treasury");
-        }
-        const memoIx = ixs.find(
-          (i) => i.programId === "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr" ||
-                 i.program === "spl-memo",
-        );
-        const memo = memoIx?.parsed || memoIx?.data || "";
-        if (!String(memo).includes("TheLilyPad:v1:launchpad:deploy_collection")) {
-          throw new Error("Pre-payment memo missing protocol tag");
-        }
-        console.log(`[verify-payment] ok ${sigStr} ${info.lamports} lamports`);
-        paymentVerified = true;
-      } catch (e) {
-        return fail(phase, e, 402);
-      }
-    } else if (itemsAvailable > 0) {
-      console.warn("[verify-payment] no deployPaymentSignature supplied — accepting for backward compat");
+    // Every deploy spends treasury SOL, so every deploy needs its own verified fee.
+    const paymentSig = typeof deployPaymentSignature === "string" ? deployPaymentSignature.trim() : "";
+    if (!SOLANA_SIGNATURE.test(paymentSig)) {
+      return fail(phase, new Error("A deploy fee payment is required before deploying"), 402);
+    }
+    let paidLamports = 0;
+    try {
+      const [{ data: used }, { data: refunded }] = await Promise.all([
+        supabaseServiceRole.from("deploy_payments").select("payment_signature").eq("payment_signature", paymentSig).maybeSingle(),
+        supabaseServiceRole.from("deploy_refunds").select("payment_signature").eq("payment_signature", paymentSig).maybeSingle(),
+      ]);
+      if (used) throw new Error("This deploy fee payment has already been used");
+      if (refunded) throw new Error("This deploy fee payment has been refunded");
+      const txInfo = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getTransaction",
+          params: [paymentSig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }],
+        }),
+      }).then((r) => r.json());
+      paidLamports = checkDeployPayment(txInfo?.result, {
+        creatorAddress: String(creatorAddress),
+        treasuryAddress: String(treasuryAddress),
+        collectionId: String(collectionId),
+        itemsAvailable: Number(itemsAvailable) || 0,
+      });
+      console.log(`[verify-payment] ok ${paymentSig} ${paidLamports} lamports`);
+      paymentVerified = true;
+    } catch (e) {
+      return fail(phase, e, 402);
     }
 
 
@@ -722,6 +715,31 @@ Deno.serve(async (req) => {
     // Send — `skipPreflight: false` so real on-chain errors surface in logs
     // instead of being masked. Add jitter between batches to dodge mainnet
     // RPC rate limits when called repeatedly.
+    phase = "claim-payment";
+    {
+      // The ledger's primary key lets exactly one deploy use a payment.
+      const { error: claimError } = await supabaseServiceRole.from("deploy_payments").insert({
+        payment_signature: paymentSig, collection_id: collectionId, user_id: user.id,
+        network: effectiveNetwork, lamports: paidLamports,
+      });
+      if (claimError) {
+        paymentVerified = false;
+        return fail(phase, new Error(claimError.code === "23505"
+          ? "This deploy fee payment has already been used"
+          : "Could not record the deploy fee payment"), claimError.code === "23505" ? 409 : 500);
+      }
+      paymentClaimed = true;
+      // A refund that started meanwhile wins: release the payment and stop.
+      const { data: refundRow } = await supabaseServiceRole.from("deploy_refunds")
+        .select("payment_signature").eq("payment_signature", paymentSig).maybeSingle();
+      if (refundRow) {
+        await supabaseServiceRole.from("deploy_payments").delete().eq("payment_signature", paymentSig).eq("status", "claimed");
+        paymentClaimed = false;
+        paymentVerified = false;
+        return fail(phase, new Error("This deploy fee payment has been refunded"), 402);
+      }
+    }
+
     phase = "send";
 
     try {
@@ -734,10 +752,20 @@ Deno.serve(async (req) => {
       console.log(`[deploy] signer check · identityPresent=${actualSignerSet.has(String(umi.identity.publicKey))} collectionPresent=${actualSignerSet.has(String(collectionSigner.publicKey))} updateAuthorityIsIdentity=${String(collectionUpdateAuthority) === String(umi.identity.publicKey)}`);
     } catch (_) { /* debug-only */ }
     console.log(`[deploy] phase=send · combined tx (collection + candy machine + guard + wrap)`);
-    const { signature } = await builder.sendAndConfirm(umi, {
-      send: { skipPreflight: false },
-      confirm: { commitment: "confirmed" },
-    });
+    // Once broadcast the treasury may have spent rent, so the payment stays used
+    // unless the network clearly rejected the transaction before it was sent.
+    onChainCreated = true;
+    let signature: Uint8Array;
+    try {
+      ({ signature } = await builder.sendAndConfirm(umi, {
+        send: { skipPreflight: false },
+        confirm: { commitment: "confirmed" },
+      }));
+    } catch (sendError) {
+      if (/simulation failed|blockhash not found/i.test((sendError as Error)?.message || "")) onChainCreated = false;
+      throw sendError;
+    }
+    await supabaseServiceRole.from("deploy_payments").update({ status: "consumed" }).eq("payment_signature", paymentSig);
     console.log(`[deploy] phase=send · tx ${bs58.encode(signature)} confirmed`);
 
 
@@ -851,6 +879,13 @@ Deno.serve(async (req) => {
     const message = (error as any)?.message || String(error);
     const stack = (error as any)?.stack;
     console.error(JSON.stringify({ level: "error", phase, error: message, stack }));
+    if (paymentClaimed && !onChainCreated && supabaseServiceRoleOuter && paymentSignatureForRefund) {
+      // Nothing was broadcast: release the payment so the creator can be refunded or retry.
+      try {
+        await supabaseServiceRoleOuter.from("deploy_payments").delete()
+          .eq("payment_signature", String(paymentSignatureForRefund).trim()).eq("status", "claimed");
+      } catch (_) { /* best-effort */ }
+    }
     if (supabaseServiceRoleOuter && collectionIdForError) {
       try {
         await supabaseServiceRoleOuter
@@ -864,7 +899,7 @@ Deno.serve(async (req) => {
         ok: false,
         phase,
         error: message,
-        refundable: paymentVerified === true && !!paymentSignatureForRefund,
+        refundable: paymentVerified === true && !onChainCreated && !!paymentSignatureForRefund,
         paymentSignature: paymentSignatureForRefund || null,
         collectionId: collectionIdForError || null,
       }),

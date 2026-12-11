@@ -58,6 +58,24 @@ Deno.serve(async (req) => {
     // Use service role to fetch wallet address (bypasses RLS)
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
+    // A tip wallet is only handed out for streamers who have put a stream in
+    // front of the public (live, scheduled or finished), to themselves, or to
+    // an admin. Everyone else gets the same answer as "no tip wallet".
+    const callerId = String(userData.claims.sub);
+    if (callerId !== streamer_user_id) {
+      const [{ data: publicStream }, { data: isAdmin }] = await Promise.all([
+        supabase.from('streams').select('id').eq('user_id', streamer_user_id)
+          .or('is_live.eq.true,scheduled_at.not.is.null,ended_at.not.is.null').limit(1),
+        supabase.rpc('has_role', { _user_id: callerId, _role: 'admin' }),
+      ]);
+      if (!publicStream?.length && isAdmin !== true) {
+        return new Response(
+          JSON.stringify({ error: 'This streamer is not accepting tips yet' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+
     const { data: profile, error: profileError } = await supabase
       .from('streamer_profiles')
       .select('sol_wallet_address, display_name')
@@ -74,7 +92,7 @@ Deno.serve(async (req) => {
 
     if (!profile) {
       return new Response(
-        JSON.stringify({ error: 'Streamer profile not found' }),
+        JSON.stringify({ error: 'This streamer is not accepting tips yet' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -85,7 +103,7 @@ Deno.serve(async (req) => {
 
     if (!walletAddress) {
       return new Response(
-        JSON.stringify({ error: 'Streamer has no wallet configured for tips' }),
+        JSON.stringify({ error: 'This streamer is not accepting tips yet' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }

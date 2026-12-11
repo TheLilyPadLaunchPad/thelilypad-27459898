@@ -454,8 +454,9 @@ export default function LaunchpadCreate() {
                 // pays rent" — we keep the treasury keypair as broadcaster but
                 // charge the creator upfront via a memo'd SOL transfer the edge
                 // function verifies before doing any deploy work.
+                // Every deploy is paid, including a collection-only 1-of-1 launch.
                 let deployPaymentSignature: string | undefined;
-                if (!is1of1 || assetsCount > 0) {
+                {
                     // Preflight: verify the backend is configured for the
                     // requested network BEFORE the artist's wallet is asked
                     // to sign anything. Prevents "SOL gone, no NFT" on
@@ -572,6 +573,7 @@ export default function LaunchpadCreate() {
                         collectionPublicKey: vanityPublic,
                         collectionPlugins,
                         collectionType: '1of1',
+                        deployPaymentSignature,
                     });
 
                     deployedAddress = result.collectionAddress;

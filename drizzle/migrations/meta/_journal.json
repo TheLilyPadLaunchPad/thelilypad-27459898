@@ -176,6 +176,20 @@
       "when": 1796789036087,
       "tag": "0024_marketplace_listing_network",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796957463419,
+      "tag": "0025_deploy_payment_ledger_and_streamer_application_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796957468219,
+      "tag": "0026_shop_upload_extension_allowlist",
+      "breakpoints": true
     }
   ]
 }

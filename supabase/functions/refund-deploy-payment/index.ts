@@ -82,6 +82,9 @@ Deno.serve(async (req) => {
       .eq("payment_signature", paymentSignature)
       .maybeSingle();
     if (existing) {
+      if (existing.refund_signature === "pending") {
+        return fail(phase, new Error("A refund for this payment is already in progress"), 409);
+      }
       // Only the creator who paid (verified below via wallet ownership) or an
       // admin may see refund details; otherwise respond generically.
       const { data: isAdmin } = await service.rpc("has_role", { _user_id: user.id, _role: "admin" });
@@ -174,12 +177,38 @@ Deno.serve(async (req) => {
       return fail(phase, new Error("Only the original payer or an admin can request a refund"), 403);
     }
 
-    // Send refund
-    phase = "send-refund";
     const lamports = Number(info.lamports);
     if (!Number.isFinite(lamports) || lamports <= 0) {
       return fail(phase, new Error("Invalid payment lamports"), 400);
     }
+
+    // Reserve the refund first, then check the deploy ledger. The deploy does the
+    // mirror image (claims, then checks refunds), so a payment can never both
+    // fund a deploy and be refunded.
+    phase = "reserve";
+    const { error: reserveError } = await service.from("deploy_refunds").insert({
+      payment_signature: paymentSignature,
+      collection_id: collectionId || null,
+      creator_address: creatorAddress,
+      lamports,
+      refund_signature: "pending",
+      reason: (reason || "").slice(0, 500),
+      network,
+    });
+    if (reserveError) return fail(phase, new Error("A refund for this payment already exists"), 409);
+    const releaseReservation = () => service.from("deploy_refunds").delete()
+      .eq("payment_signature", paymentSignature).eq("refund_signature", "pending");
+    const { data: usedPayment } = await service.from("deploy_payments")
+      .select("status").eq("payment_signature", paymentSignature).maybeSingle();
+    // A payment a deploy has spent is never refundable; one still held by an
+    // unfinished deploy needs an admin to confirm nothing was launched.
+    if (usedPayment && (usedPayment.status === "consumed" || !adminRole)) {
+      await releaseReservation();
+      return fail(phase, new Error("This payment was used for a deploy and cannot be refunded"), 409);
+    }
+
+    // Send refund
+    phase = "send-refund";
     const recipient = new PublicKey(creatorAddress);
 
     const refundTx = new Transaction();
@@ -199,22 +228,23 @@ Deno.serve(async (req) => {
       }),
     );
 
-    const refundSignature = await sendAndConfirmTransaction(connection, refundTx, [treasuryKeypair], {
-      commitment: "confirmed",
-      skipPreflight: false,
-    });
+    let refundSignature: string;
+    try {
+      refundSignature = await sendAndConfirmTransaction(connection, refundTx, [treasuryKeypair], {
+        commitment: "confirmed",
+        skipPreflight: false,
+      });
+    } catch (sendError) {
+      // Released only when the transfer was rejected before reaching the network;
+      // an uncertain outcome keeps the reservation so it cannot be paid twice.
+      if (/simulation failed|insufficient/i.test((sendError as Error)?.message || "")) await releaseReservation();
+      throw sendError;
+    }
 
     // Persist refund record
     phase = "persist";
-    await service.from("deploy_refunds").insert({
-      payment_signature: paymentSignature,
-      collection_id: collectionId || null,
-      creator_address: creatorAddress,
-      lamports,
-      refund_signature: refundSignature,
-      reason: (reason || "").slice(0, 500),
-      network,
-    });
+    await service.from("deploy_refunds").update({ refund_signature: refundSignature })
+      .eq("payment_signature", paymentSignature);
 
     console.log(`[refund] paid ${lamports} lamports to ${creatorAddress} sig=${refundSignature}`);
     return ok({

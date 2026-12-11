@@ -3,22 +3,18 @@
 
 export const DEFAULT_SOLANA_TREASURY = "2cS7yyypbtxQ4qBdZRYtXDEDTQJZK34h4RPmXxz4sKHk";
 
-/** Wallet addresses provably linked to the signed-in user (profile + linked wallets). */
+/**
+ * Wallet addresses that count as the signed-in user's own: the wallet saved on
+ * their profile. Extra "linked wallets" are typed-in showcase addresses with no
+ * proof of control, so they never authorise payments, deliveries or lookups.
+ */
 export async function getCallerWallets(admin: any, userId: string): Promise<Set<string>> {
   const out = new Set<string>();
   const { data: profiles } = await admin
     .from("user_profiles")
-    .select("id, wallet_address")
+    .select("wallet_address")
     .or(`user_id.eq.${userId},auth_user_id.eq.${userId}`);
-  const ids: string[] = [];
-  for (const p of profiles ?? []) {
-    if (p.wallet_address) out.add(p.wallet_address);
-    ids.push(p.id);
-  }
-  if (ids.length) {
-    const { data: linked } = await admin.from("linked_wallets").select("wallet_address").in("profile_id", ids);
-    for (const l of linked ?? []) if (l.wallet_address) out.add(l.wallet_address);
-  }
+  for (const p of profiles ?? []) if (p.wallet_address) out.add(p.wallet_address);
   return out;
 }
 
