@@ -10,12 +10,9 @@ import { arweaveUploader } from '@/integrations/arweave/umiArweaveUploader';
 export const HELIUS_API_KEY =
     (import.meta.env.VITE_HELIUS_API_KEY as string | undefined) || "";
 
-// Mainnet RPC endpoints — hardcoded live Helius connections for production
+// Public RPC endpoints; authenticated token reads use the server-side proxy.
 export const HELIUS_MAINNET_GATEKEEPER_URL =
     "https://api.mainnet-beta.solana.com";
-
-export const HELIUS_MAINNET_SECURE_URL =
-    "https://collie-k01vc3-fast-mainnet.helius-rpc.com";
 
 // Devnet RPC endpoints
 export const DEVNET_RPC_LIST = [
@@ -38,13 +35,11 @@ export const HELIUS_ADDRESS_HISTORY_URL = (address: string) =>
 export const HELIUS_MAINNET_URL = "";
 
 export const MAINNET_RPC_LIST: string[] = [
-    // Live Helius connections — primary endpoints for mainnet
+    // Public primary endpoint (may reject browser-origin requests).
     HELIUS_MAINNET_GATEKEEPER_URL,
-    HELIUS_MAINNET_SECURE_URL,
     // Fallback: any additional Helius key-based URL
     ...(HELIUS_MAINNET_URL ? [HELIUS_MAINNET_URL] : []),
     // Public fallbacks
-    "https://api.mainnet-beta.solana.com",
     "https://solana-mainnet.rpc.extrnode.com",
 ];
 

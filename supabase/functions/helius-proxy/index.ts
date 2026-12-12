@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getCallerWallets } from "../_shared/callerWallets.ts";
+import { fetchSplTokenAccounts, type SplNetwork } from "./splTokens.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -49,6 +50,31 @@ serve(async (req) => {
       status: 403,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
+
+  if (new URL(req.url).searchParams.get("action") === "spl-tokens") {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+      status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    let body: { owner?: unknown; network?: unknown };
+    try { body = await req.json(); } catch { return json({ error: "Invalid request" }, 400); }
+    if (!body || typeof body.owner !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(body.owner)) {
+      return json({ error: "Invalid wallet" }, 400);
+    }
+    if (body.network !== "mainnet" && body.network !== "devnet" && body.network !== "testnet") {
+      return json({ error: "Invalid network" }, 400);
+    }
+    if (!(await ownsWallet(body.owner))) return notYourWallet();
+    if (body.network !== "mainnet") {
+      const { data: admin, error } = await authClient.rpc("has_role", { _user_id: callerId, _role: "admin" });
+      if (error || admin !== true) return json({ error: "Test networks require admin access" }, 403);
+    }
+    try {
+      const accounts = await fetchSplTokenAccounts(body.owner, body.network as SplNetwork, Deno.env.get("HELIUS_API_KEY"));
+      return json({ accounts });
+    } catch {
+      return json({ error: "Token balances are temporarily unavailable. Try again shortly." }, 502);
+    }
+  }
 
   // On-chain holdings are public data, but access to our paid provider is not.
   if (new URL(req.url).searchParams.get("action") === "assets-by-owner") {
