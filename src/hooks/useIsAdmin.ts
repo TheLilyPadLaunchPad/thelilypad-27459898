@@ -3,19 +3,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useWallet } from '@/providers/WalletProvider';
 import { setAdminTestNetworksEnabled } from '@/integrations/reown/appkit';
 
-/**
- * Keep the boot-time admin-networks hint in sync with verified admin status.
- * The Reown AppKit singleton is created before auth resolves, so when the
- * hint changes we reload once to re-register the correct network list.
- */
 const syncAdminTestNetworks = (isAdmin: boolean) => {
-  const changed = setAdminTestNetworksEnabled(isAdmin);
-  if (!changed || typeof window === 'undefined') return;
-  try {
-    if (sessionStorage.getItem('lilypad_net_reload')) return;
-    sessionStorage.setItem('lilypad_net_reload', '1');
-  } catch {}
-  window.location.reload();
+  setAdminTestNetworksEnabled(isAdmin);
 };
 
 /**
@@ -58,6 +47,7 @@ export const useIsAdmin = () => {
         if (error) {
           console.error('Error checking admin status:', error);
           setIsAdmin(false);
+          syncAdminTestNetworks(false);
         } else {
           setIsAdmin(!!data);
           syncAdminTestNetworks(!!data);
@@ -66,6 +56,7 @@ export const useIsAdmin = () => {
         if (!active || current !== generation) return;
         console.error('Error checking admin status:', error);
         setIsAdmin(false);
+        syncAdminTestNetworks(false);
       } finally {
         if (active && current === generation) setLoading(false);
       }
@@ -73,10 +64,14 @@ export const useIsAdmin = () => {
 
     checkAdminStatus();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       // Auth awaits its subscribers while holding its session lock. Defer
       // getUser() until the callback returns, or wallet sign-in can deadlock.
       setLoading(true);
+      if (event === 'SIGNED_OUT') {
+        setIsAdmin(false);
+        syncAdminTestNetworks(false);
+      }
       generation++;
       clearTimeout(authTimer);
       authTimer = setTimeout(() => { if (active) void checkAdminStatus(); }, 0);

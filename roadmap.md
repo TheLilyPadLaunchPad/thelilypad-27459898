@@ -1,5 +1,7 @@
 # Task Roadmap
 
+- [x] Restore admin Solana Devnet/Testnet selection without reloads; exact Reown IDs and distinct Testnet RPC stay synchronized, strict switching rejects failures/no-ops, and members remain mainnet-only. Twelve test groups pass; requesting-user admin selection verified at 390×844, 595×715 and desktop, guest controls hidden. Real connected-wallet switching still needs a browser wallet.
+
 - [x] Fix SPL token balances through authenticated wallet-bound lookup, remove expired RPC, and verify fallback/error handling; 17 tests pass, build OK, and a signed-in synthetic wallet approval/readback succeeds against the deployed service. Real browser-wallet connection remains unverified.
 
 - [x] Enable admin-only Solana Devnet marketplace listing, quote, payment verification and delivery; test listings and sales stay separate from real ones. Seven new tests and five related access tests pass; deployed service config returns 200, invalid input 400 and unsigned quote 401.

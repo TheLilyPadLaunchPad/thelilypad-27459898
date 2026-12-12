@@ -102,8 +102,8 @@ export const getSolanaRpcList = (network: NetworkType): string[] => {
             return DEVNET_RPC_LIST;
 
         case "testnet":
+            return ["https://api.testnet.solana.com"];
         default:
-            // Solana testnet has no dedicated endpoints — fall back to mainnet.
             return MAINNET_RPC_LIST;
     }
 };

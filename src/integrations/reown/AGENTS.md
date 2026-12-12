@@ -1,0 +1,2 @@
+- Update test networks on the existing AppKit singleton only from authenticated role-query results, never stored admin hints or reloads; this keeps sign-in and network selection synchronized.
+- Solana cluster changes must use exact Reown network IDs, distinct RPC endpoints, and strict singleton switching with selected-ID readback; the React switch hook can swallow failures.

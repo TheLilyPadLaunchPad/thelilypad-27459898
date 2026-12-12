@@ -50,8 +50,21 @@ const auth = {
 } as unknown as SupabaseClient['auth'];
 const open = async () => { modalCalls++; };
 const disconnect = async () => {};
-const switchNetwork = async () => {};
+let switchFails = false;
+let switchNoop = false;
+let activeNetworkId = 'solana-mainnet';
+let requestedNetwork: unknown;
+let adminAccess = false;
+const switchNetwork = async (network: { id: string }, options?: { throwOnFailure: boolean }) => {
+  requestedNetwork = network;
+  assert.deepEqual(options, { throwOnFailure: true });
+  if (switchFails) throw new Error('Switch rejected');
+  if (!switchNoop) activeNetworkId = network.id;
+};
 const solanaNetwork = { id: 'solana-mainnet', name: 'Solana', chainNamespace: 'solana' };
+const devnetNetwork = { id: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1', name: 'Solana Devnet', chainNamespace: 'solana' };
+const testnetNetwork = { id: '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2Ns', name: 'Solana Testnet', chainNamespace: 'solana' };
+let selectedSolanaNetwork = solanaNetwork;
 const evmNetwork = { id: 143, name: 'Monad', chainNamespace: 'eip155' };
 
 // Render the real provider; only wallet/Cloud/RPC boundaries are simulated.
@@ -60,10 +73,12 @@ mock.module('@reown/appkit/react', () => ({
   useDisconnect: () => ({ disconnect }),
   useAppKitAccount: () => ({ address: connected ? address : undefined, isConnected: connected, status: connected ? 'connected' : 'disconnected' }),
   useAppKitProvider: (chainNamespace: string) => ({ walletProvider: chainNamespace === 'solana' && providerReady ? provider : undefined }),
-  useAppKitNetwork: () => ({ caipNetwork: namespace === 'solana' ? solanaNetwork : evmNetwork, chainId: namespace === 'solana' ? 'solana-mainnet' : 143, switchNetwork }),
+  useAppKitNetwork: () => ({ caipNetwork: namespace === 'solana' ? selectedSolanaNetwork : evmNetwork, chainId: namespace === 'solana' ? selectedSolanaNetwork.id : 143, switchNetwork }),
 }));
-mock.module('@reown/appkit/networks', () => ({ solana: solanaNetwork, solanaDevnet: {}, solanaTestnet: {} }));
-mock.module('@/integrations/reown/appkit', () => ({ REOWN_EVM_NETWORKS: {}, evmChainKeyFromId: () => 'monad', areAdminTestNetworksEnabled: () => false }));
+mock.module('@reown/appkit/networks', () => ({ solana: solanaNetwork, solanaDevnet: devnetNetwork, solanaTestnet: testnetNetwork }));
+mock.module('@/integrations/reown/appkit', () => ({ REOWN_EVM_NETWORKS: {}, evmChainKeyFromId: () => 'monad', areAdminTestNetworksEnabled: () => adminAccess,
+  getReownAppKit: () => ({ switchNetwork, getChainId: () => activeNetworkId }),
+}));
 mock.module('@/integrations/supabase/client', () => ({ supabase: { auth } }));
 mock.module('@/config/solana', () => ({ getSolanaRpcUrl: () => 'https://rpc.invalid' }));
 mock.module('@solana/web3.js', () => ({ Connection: class { async getBalance() { return 0; } }, PublicKey: class {} }));
@@ -77,6 +92,7 @@ mock.module('@/components/ui/button', () => ({ Button: (props: React.ComponentPr
 mock.module('lucide-react', () => ({ Wallet: () => null }));
 
 const { WalletProvider, useWallet } = await import('./WalletProvider');
+const { setAdminNetworkAccess } = await import('../lib/adminNetworkAccess');
 const { WalletConnectButton } = await import('../components/WalletConnectButton');
 let wallet: ReturnType<typeof useWallet> | undefined;
 function Probe() {
@@ -161,6 +177,59 @@ test('wallet connection is counted once and never includes the address', async (
     await act(async () => { renderer.update(<WalletProvider><Probe /></WalletProvider>); });
     assert.deepEqual(analyticsEvents, [{ name: 'project.wallet_connected', properties: { chain: 'solana', connector: 'reown', entry_point: 'admin' } }]);
     assert.equal(JSON.stringify(analyticsEvents).includes(address), false);
+  } finally {
+    await act(async () => { renderer.unmount(); });
+  }
+});
+
+test('admin verification arriving after Reown adopts its existing Devnet selection', async () => {
+  selectedSolanaNetwork = devnetNetwork;
+  const renderer = await render();
+  try {
+    assert.equal(currentWallet().network, 'mainnet');
+    await act(async () => { adminAccess = true; setAdminNetworkAccess(true); });
+    assert.equal(currentWallet().network, 'devnet');
+    await act(async () => { adminAccess = false; setAdminNetworkAccess(false); });
+    assert.equal(currentWallet().network, 'mainnet');
+  } finally {
+    selectedSolanaNetwork = solanaNetwork;
+    await act(async () => { renderer.unmount(); });
+  }
+});
+
+test('a rejected admin switch does not change the app cluster and can be retried', async () => {
+  adminAccess = true;
+  setAdminNetworkAccess(true);
+  const renderer = await render();
+  try {
+    switchFails = true;
+    await assert.rejects(currentWallet().switchNetwork('testnet'), /Switch rejected/);
+    assert.equal(currentWallet().network, 'mainnet');
+    switchFails = false;
+    switchNoop = true;
+    await assert.rejects(currentWallet().switchNetwork('testnet'), /did not switch/);
+    assert.equal(currentWallet().network, 'mainnet');
+    switchNoop = false;
+    await act(async () => { await currentWallet().switchNetwork('testnet'); });
+    assert.equal(requestedNetwork, testnetNetwork);
+    assert.equal(currentWallet().network, 'testnet');
+    await act(async () => { currentWallet().setTransactionPending(true); });
+    await assert.rejects(currentWallet().switchNetwork('mainnet'), /current transaction/);
+  } finally {
+    switchFails = false;
+    switchNoop = false;
+    activeNetworkId = solanaNetwork.id;
+    adminAccess = false;
+    await act(async () => { setAdminNetworkAccess(false); renderer.unmount(); });
+  }
+});
+
+test('members cannot request Devnet or Testnet', async () => {
+  const renderer = await render();
+  try {
+    await assert.rejects(currentWallet().switchNetwork('devnet'), /admin account/);
+    await assert.rejects(currentWallet().switchNetwork('testnet'), /admin account/);
+    assert.equal(currentWallet().network, 'mainnet');
   } finally {
     await act(async () => { renderer.unmount(); });
   }

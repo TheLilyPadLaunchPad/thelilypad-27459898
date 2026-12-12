@@ -31,6 +31,9 @@ import { ChainConnectModal } from "./ChainConnectModal";
 import { Badge } from "@/components/ui/badge";
 import { CHAINS, getExplorerUrl, SupportedChain } from "@/config/chains";
 import { ChainIcon } from "@/components/launchpad/ChainSelector";
+import { AdminSolanaNetworkSelect } from './AdminSolanaNetworkSelect';
+import { openWalletModal } from '@/integrations/reown/appkit';
+import { useIsAdmin } from '@/hooks/useIsAdmin';
 
 interface ConnectWalletProps {
   variant?: "default" | "ghost" | "outline";
@@ -57,6 +60,7 @@ export const ConnectWallet: React.FC<ConnectWalletProps> = ({
     authProvider
   } = useWallet();
   const navigate = useNavigate();
+  const { isAdmin, loading: adminLoading } = useIsAdmin();
   const [showDisconnectConfirm, setShowDisconnectConfirm] = useState(false);
   const [showWalletSelector, setShowWalletSelector] = useState(false);
   const [showTokens, setShowTokens] = useState(false);
@@ -99,24 +103,29 @@ export const ConnectWallet: React.FC<ConnectWalletProps> = ({
 
   // Derive chain display info from CHAINS config — covers SOL, MON and any future chain
   const chainCfg = CHAINS[chainType as SupportedChain] ?? CHAINS.solana;
-  const chainDisplayName = network === 'mainnet' ? chainCfg.name : `${chainCfg.name} Devnet`;
+  const chainDisplayName = network === 'mainnet' ? chainCfg.name : `${chainCfg.name} ${network === 'testnet' ? 'Testnet' : 'Devnet'}`;
   const balanceSymbol = chainCfg.symbol;
   // Render the official chain logo
   const renderChainIcon = (sizeClass = "w-4 h-4") => (
     <ChainIcon chain={chainType as SupportedChain} className={sizeClass} />
   );
   const explorerUrl = address
-    ? getExplorerUrl(chainType as SupportedChain, address, 'address', network === 'mainnet' ? 'mainnet' : 'devnet')
+    ? chainType === 'solana'
+      ? `https://explorer.solana.com/address/${address}${network === 'mainnet' ? '' : `?cluster=${network}`}`
+      : getExplorerUrl(chainType as SupportedChain, address, 'address', network)
     : '#';
 
   // Not connected state
   if (!isConnected) {
     return (
       <>
+        <AdminSolanaNetworkSelect />
         <Button
           variant={variant}
           size={size}
           className={className}
+          aria-label="Connect Wallet"
+          title="Connect Wallet"
           onClick={() => setShowWalletSelector(true)}
           disabled={isConnecting}
         >
@@ -127,8 +136,8 @@ export const ConnectWallet: React.FC<ConnectWalletProps> = ({
             </>
           ) : (
             <>
-              <Wallet className="w-4 h-4 mr-2" />
-              Connect Wallet
+              <Wallet className={`w-4 h-4 ${isAdmin && !adminLoading ? 'sm:mr-2' : 'mr-2'}`} />
+              <span className={isAdmin && !adminLoading ? 'hidden sm:inline' : ''}>Connect Wallet</span>
             </>
           )}
         </Button>
@@ -156,7 +165,7 @@ export const ConnectWallet: React.FC<ConnectWalletProps> = ({
               {renderChainIcon()}
 
               {/* Address */}
-              <span className="font-mono text-xs">{formatAddress(address!)}</span>
+              <span className="font-mono text-xs">{address ? formatAddress(address) : ''}</span>
             </div>
           </Button>
         </DropdownMenuTrigger>
@@ -174,6 +183,14 @@ export const ConnectWallet: React.FC<ConnectWalletProps> = ({
               <span className="text-lg font-semibold">{formatBalance(balance)} {balanceSymbol}</span>
             </div>
           </div>
+
+          <div className="px-3 py-2"><AdminSolanaNetworkSelect /></div>
+          {isAdmin && !adminLoading && (
+            <DropdownMenuItem onClick={() => openWalletModal('Networks')}>
+              <ExternalLink className="w-4 h-4 mr-2" />
+              Reown Networks
+            </DropdownMenuItem>
+          )}
 
           {/* SPL Tokens Toggle */}
           <DropdownMenuItem

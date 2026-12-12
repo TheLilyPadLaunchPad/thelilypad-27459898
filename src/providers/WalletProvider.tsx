@@ -16,7 +16,8 @@ import { connectXRPLWallet, type XRPLWalletProvider } from "@/lib/xrplWalletConn
 import { useAppKit, useAppKitAccount, useAppKitNetwork, useAppKitProvider, useDisconnect } from '@reown/appkit/react';
 import type { Provider } from '@reown/appkit-adapter-solana/react';
 import { solana, solanaDevnet, solanaTestnet } from '@reown/appkit/networks';
-import { REOWN_EVM_NETWORKS, evmChainKeyFromId, areAdminTestNetworksEnabled } from "@/integrations/reown/appkit";
+import { REOWN_EVM_NETWORKS, evmChainKeyFromId, areAdminTestNetworksEnabled, getReownAppKit } from "@/integrations/reown/appkit";
+import { useAdminNetworkAccess, resolveSolanaNetwork } from '@/lib/adminNetworkAccess';
 
 
 // Types
@@ -75,6 +76,7 @@ const formatSolanaBalance = (lamports: number): string => {
 
 export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { chain } = useChain();
+  const adminNetworkAccess = useAdminNetworkAccess();
   
   // Reown Hooks
   const { address: reownAddress, isConnected: isReownConnected, status: reownStatus } = useAppKitAccount();
@@ -93,7 +95,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isConnecting: false,
       isTransactionPending: false,
       balance: null,
-      // Mainnet-only platform: devnet/testnet are not selectable.
+      // Start on mainnet until the authenticated role check resolves.
       network: "mainnet" as NetworkType,
       walletType: "reown",
       chainType: "solana",
@@ -216,24 +218,15 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Sync Reown's selected network (mainnet / devnet / testnet) into our internal state
   useEffect(() => {
-    if (!caipNetwork) return;
-    const id = String((caipNetwork as any).id ?? '').toLowerCase();
-    const name = String((caipNetwork as any).name ?? '').toLowerCase();
-    let next: NetworkType | null = null;
-    const isDevnet = id.includes('devnet') || name.includes('devnet');
-    const isTestnet = id.includes('testnet') || name.includes('testnet');
-    if (isDevnet || isTestnet) {
-      // Test networks are admin-only: adopt them only when the admin hint is set.
-      next = areAdminTestNetworksEnabled() ? (isDevnet ? 'devnet' : 'testnet') : null;
-    } else {
-      next = 'mainnet';
-    }
+    const next = resolveSolanaNetwork(caipNetwork, {
+      mainnet: solana.id, devnet: solanaDevnet.id, testnet: solanaTestnet.id,
+    }, adminNetworkAccess);
     if (next) {
       const target = next;
       setState(prev => prev.network === target ? prev : { ...prev, network: target });
       try { localStorage.setItem('solanaNetwork', target); } catch {}
     }
-  }, [caipNetwork]);
+  }, [caipNetwork, adminNetworkAccess]);
 
   // WATCHDOG: Reown can stay in 'connecting'/'reconnecting' indefinitely when no
   // wallet responds. Every route gates on isConnecting, so that would freeze the
@@ -520,17 +513,18 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Mainnet for regular users; admins may switch to devnet/testnet.
   const switchNetwork = useCallback(async (network: NetworkType) => {
-    const target: NetworkType =
-      network === 'mainnet' || areAdminTestNetworksEnabled() ? network : 'mainnet';
-    try {
-      const reownNet = target === 'devnet' ? solanaDevnet : target === 'testnet' ? solanaTestnet : solana;
-      await reownSwitchNetwork(reownNet);
-    } catch (e) {
-      console.error('Reown switchNetwork failed:', e);
+    if (state.isTransactionPending) throw new Error('Wait for the current transaction before switching networks.');
+    if (network !== 'mainnet' && !areAdminTestNetworksEnabled()) throw new Error('Test networks require a signed-in admin account.');
+    const reownNet = network === 'devnet' ? solanaDevnet : network === 'testnet' ? solanaTestnet : solana;
+    // The React hook swallows adapter failures; the singleton supports strict failure handling.
+    const kit = getReownAppKit();
+    await kit.switchNetwork(reownNet, { throwOnFailure: true });
+    if (String(kit.getChainId()) !== String(reownNet.id)) {
+      throw new Error('The wallet did not switch networks. Try again.');
     }
-    setState(prev => (prev.network === target ? prev : { ...prev, network: target }));
-    localStorage.setItem("solanaNetwork", target);
-  }, [reownSwitchNetwork]);
+    setState(prev => (prev.network === network ? prev : { ...prev, network, balance: null }));
+    try { localStorage.setItem('solanaNetwork', network); } catch {}
+  }, [state.isTransactionPending]);
 
   // Returns the Reown Solana Provider for Umi/Metaplex hooks
   const getSolanaProviderCallback = useCallback(() => {

@@ -20,6 +20,7 @@ import type { AppKitNetwork } from "@reown/appkit/networks";
 import { REOWN_APP_METADATA, REOWN_PROJECT_ID } from "@/config/reown";
 import { MONAD_NETWORKS } from "@/config/monad";
 import { CHAINS } from "@/config/chains";
+import { getAdminNetworkAccess, setAdminNetworkAccess } from '@/lib/adminNetworkAccess';
 // Reown AppKit auto-detects injected Solana wallets (Phantom, Solflare, Backpack, etc.)
 // via the Wallet Standard, so we no longer bundle @solana/wallet-adapter-wallets
 // (which pulled in a vulnerable protobufjs via @trezor/*).
@@ -60,29 +61,20 @@ const evmFromConfig = (key: "robinhood" | "apechain"): AppKitNetwork => {
 const robinhoodMainnet = evmFromConfig("robinhood");
 const apechainMainnet = evmFromConfig("apechain");
 
-/**
- * Devnet/testnet networks are admin-only. Admin status is verified
- * server-side by `useIsAdmin`; this localStorage flag is only a boot-time
- * hint so the AppKit singleton (created before auth resolves) knows whether
- * to register test networks. Non-admins never see devnet/testnet options.
- */
-const ADMIN_TEST_NETWORKS_KEY = "lilypad_admin_test_networks";
-
 export function areAdminTestNetworksEnabled(): boolean {
-  try {
-    return localStorage.getItem(ADMIN_TEST_NETWORKS_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return getAdminNetworkAccess();
 }
 
-/** Persist the admin-networks hint. Returns true when the value changed. */
+/** Update the existing singleton after the authenticated role query resolves. */
 export function setAdminTestNetworksEnabled(enabled: boolean): boolean {
-  const prev = areAdminTestNetworksEnabled();
-  try {
-    localStorage.setItem(ADMIN_TEST_NETWORKS_KEY, enabled ? "1" : "0");
-  } catch {}
-  return prev !== enabled;
+  const kit = getReownAppKit();
+  for (const network of [solanaDevnet, solanaTestnet]) {
+    if (enabled) kit.addNetwork('solana', network);
+    else kit.removeNetwork('solana', network.id);
+  }
+  if (enabled) kit.addNetwork('eip155', monadTestnet);
+  else kit.removeNetwork('eip155', monadTestnet.id);
+  return setAdminNetworkAccess(enabled);
 }
 
 /**
