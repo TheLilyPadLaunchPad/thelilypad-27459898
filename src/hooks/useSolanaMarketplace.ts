@@ -1,14 +1,14 @@
 import { useCallback } from "react";
-import { Connection, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { publicKey } from "@metaplex-foundation/umi";
 import { walletAdapterIdentity } from "@metaplex-foundation/umi-signer-wallet-adapters";
-import { addPlugin, approvePluginAuthorityV1, fetchAsset, PluginType } from "@metaplex-foundation/mpl-core";
+import { addPlugin, approvePluginAuthorityV1, PluginType } from "@metaplex-foundation/mpl-core";
 import bs58 from "bs58";
 import { supabase } from "@/integrations/supabase/client";
 import { useWallet } from "@/providers/WalletProvider";
-import { getSolanaRpcUrl, initializeUmi } from "@/config/solana";
+import { initializeUmi } from "@/config/solana";
 import { createMemoInstruction } from "@/lib/solanaProtocol";
-import { networkMismatch } from "@/lib/marketplaceNetwork";
+import { listingNetworkForWallet, networkMismatch } from "@/lib/marketplaceNetwork";
 
 async function call(body: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke("marketplace-purchase", { body });
@@ -21,6 +21,20 @@ async function call(body: Record<string, unknown>) {
   return data;
 }
 
+const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+
+/**
+ * Hands a signed transaction to the marketplace service, which sends it on the
+ * right network and waits for it. Re-sending the same signed transaction is safe.
+ */
+async function submitSigned(body: Record<string, unknown>): Promise<string> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await call(body);
+    if (res.confirmed) return res.signature as string;
+  }
+  throw Object.assign(new Error("The network is still confirming this. Wait a moment and try again."), { pending: true });
+}
+
 /** Solana secondary marketplace: seller approval + buyer pay & receive. */
 export function useSolanaMarketplace() {
   const { network, getSolanaProvider } = useWallet();
@@ -29,21 +43,24 @@ export function useSolanaMarketplace() {
   const approveListing = useCallback(async (assetAddress: string) => {
     const provider = getSolanaProvider();
     if (!provider?.publicKey) throw new Error("Connect your Solana wallet");
-    const { delegate } = await call({ action: "config" });
+    const target = listingNetworkForWallet(network);
+    const prep = await call({ action: "prepare-approval", network: target, asset: assetAddress, seller: provider.publicKey.toBase58() });
     const umi = initializeUmi(network).use(walletAdapterIdentity({
       publicKey: provider.publicKey,
       signTransaction: provider.signTransaction.bind(provider),
       signAllTransactions: provider.signAllTransactions.bind(provider),
     } as any));
-    const asset: any = await fetchAsset(umi, publicKey(assetAddress));
-    if (String(asset.owner) !== provider.publicKey.toBase58()) throw new Error("This wallet doesn't own the NFT");
-    const collection = asset.updateAuthority?.type === "Collection" ? publicKey(asset.updateAuthority.address) : undefined;
-    const delegateKey = publicKey(delegate);
-    const builder = asset.transferDelegate
-      ? approvePluginAuthorityV1(umi, { asset: asset.publicKey, collection, pluginType: PluginType.TransferDelegate, newAuthority: { __kind: "Address", address: delegateKey } })
-      : addPlugin(umi, { asset: asset.publicKey, collection, plugin: { type: "TransferDelegate", authority: { type: "Address", address: delegateKey } } } as any);
-    const res = await builder.sendAndConfirm(umi);
-    return bs58.encode(res.signature);
+    const asset = publicKey(assetAddress);
+    const collection = prep.collection ? publicKey(prep.collection) : undefined;
+    const delegateKey = publicKey(prep.delegate);
+    const builder = prep.hasTransferDelegate
+      ? approvePluginAuthorityV1(umi, { asset, collection, pluginType: PluginType.TransferDelegate, newAuthority: { __kind: "Address", address: delegateKey } })
+      : addPlugin(umi, { asset, collection, plugin: { type: "TransferDelegate", authority: { type: "Address", address: delegateKey } } } as any);
+    // Built from the service's blockhash and sent by the service: no browser RPC.
+    const signed = await builder
+      .setBlockhash({ blockhash: prep.blockhash, lastValidBlockHeight: prep.lastValidBlockHeight })
+      .buildAndSign(umi);
+    return submitSigned({ action: "submit-approval", network: target, transaction: toBase64(umi.transactions.serialize(signed)) });
   }, [getSolanaProvider, network]);
 
   /** Buyer pays seller/royalty/fee in one tx, then the NFT is sent to their wallet. */
@@ -57,19 +74,26 @@ export function useSolanaMarketplace() {
     const mismatch = networkMismatch(quote.network, network);
     if (mismatch) throw new Error(mismatch);
 
-    const connection = new Connection(getSolanaRpcUrl(quote.network === "devnet" ? "devnet" : "mainnet"), "confirmed");
     const tx = new Transaction();
     for (const r of quote.recipients) {
       tx.add(SystemProgram.transfer({ fromPubkey: provider.publicKey, toPubkey: new PublicKey(r.address), lamports: BigInt(r.lamports) }));
     }
     tx.add(createMemoInstruction(quote.memo));
-    const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash();
-    tx.recentBlockhash = blockhash;
+    tx.recentBlockhash = quote.blockhash;
+    tx.lastValidBlockHeight = quote.lastValidBlockHeight;
     tx.feePayer = provider.publicKey;
     onStage?.("Approve payment in your wallet…");
     const signed = await provider.signTransaction(tx);
-    const signature = await connection.sendRawTransaction(signed.serialize());
-    await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
+    if (!signed.signature) throw new Error("Your wallet did not sign the payment");
+    const signature = bs58.encode(signed.signature);
+    onStage?.("Sending payment…");
+    try {
+      await submitSigned({ action: "submit-payment", listingId, transaction: toBase64(signed.serialize()) });
+    } catch (e) {
+      // Sent but not yet confirmed: keep the payment id so delivery can be retried.
+      if ((e as any)?.pending) throw Object.assign(e as Error, { paymentSignature: signature });
+      throw e;
+    }
 
     onStage?.("Payment confirmed — sending NFT to your wallet…");
     const settle = (attempt = 0): Promise<any> =>

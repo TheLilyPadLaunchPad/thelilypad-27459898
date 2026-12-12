@@ -20,10 +20,18 @@ import { mplCore, fetchAsset, transferV1 } from "npm:@metaplex-foundation/mpl-co
 import bs58 from "npm:bs58@6.0.0";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
+import { base64ToBytes, readSignedTransaction } from "./txAccounts.ts";
+import { relaySignedTransaction } from "./relay.ts";
 import { assertNetworkAccess, deliveryFundingError, listingNetwork, solanaRpcUrl, soldStatus, type ListingNetwork } from "../_shared/marketplaceNetwork.ts";
 
+const ADDRESS = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+// A signed transaction is at most 1232 bytes, i.e. 1644 base64 characters.
+const SIGNED_TX = z.string().min(100).max(1644).regex(/^[A-Za-z0-9+/]+={0,2}$/);
 const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("config") }),
+  z.object({ action: z.literal("prepare-approval"), network: z.enum(["mainnet", "devnet"]), asset: ADDRESS, seller: ADDRESS }),
+  z.object({ action: z.literal("submit-approval"), network: z.enum(["mainnet", "devnet"]), transaction: SIGNED_TX }),
+  z.object({ action: z.literal("submit-payment"), listingId: z.string().uuid(), transaction: SIGNED_TX }),
   z.object({ action: z.literal("quote"), listingId: z.string().uuid(), buyer: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/) }),
   z.object({ action: z.literal("settle"), listingId: z.string().uuid(), buyer: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/), signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,90}$/) }),
 ]);
@@ -151,17 +159,62 @@ Deno.serve(async (req) => {
     const { data: { user } } = await userClient.auth.getUser();
     if (!user) return json({ ok: false, error: "Sign in to buy" }, 401);
 
-    const listingId = String(body.listingId || "");
-    const buyer = String(body.buyer || "");
-    if (!/^[0-9a-f-]{36}$/i.test(listingId) || !BASE58.test(buyer)) return json({ ok: false, error: "Invalid request" }, 400);
-
-    // The listing's own network decides where the sale is checked and delivered.
-    const { data: row } = await admin.from("nft_listings").select("network").eq("id", listingId).maybeSingle();
-    if (!row) return json({ ok: false, error: "Listing not found" }, 404);
-    const network = listingNetwork(row.network);
-    if (network !== "mainnet") {
+    const requireAdminForTest = async (network: ListingNetwork) => {
+      if (network === "mainnet") return;
       const { data: isAdmin } = await admin.rpc("has_role", { _user_id: user.id, _role: "admin" });
       assertNetworkAccess(network, isAdmin === true);
+    };
+
+    // Seller approval: the server reads the NFT and relays the signed approval,
+    // so listing works the same on Mainnet as it does on Devnet.
+    if (body.action === "prepare-approval" || body.action === "submit-approval") {
+      const network = listingNetwork(body.network);
+      await requireAdminForTest(network);
+      const umi = makeUmi(network);
+      const delegate = String(umi.identity.publicKey);
+      if (body.action === "prepare-approval") {
+        let asset: any;
+        try { asset = await fetchAsset(umi, publicKey(body.asset)); }
+        catch { return json({ ok: false, error: `This NFT wasn't found on Solana ${network === "devnet" ? "Devnet" : "Mainnet"}.` }, 404); }
+        if (String(asset.owner) !== body.seller) return json({ ok: false, error: "This wallet doesn't own the NFT" }, 409);
+        const latest = await umi.rpc.getLatestBlockhash({ commitment: "confirmed" });
+        return json({
+          ok: true, network, delegate,
+          collection: asset.updateAuthority?.type === "Collection" ? String(asset.updateAuthority.address) : null,
+          hasTransferDelegate: !!asset.transferDelegate,
+          blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight,
+        });
+      }
+      let summary;
+      try { summary = readSignedTransaction(base64ToBytes(body.transaction)); }
+      catch { return json({ ok: false, error: "Invalid transaction" }, 400); }
+      // Only relay approvals that name the marketplace key.
+      if (!summary.accounts.includes(delegate)) return json({ ok: false, error: "This is not a marketplace approval" }, 400);
+      const { confirmed } = await relaySignedTransaction(rpcUrl(network), body.transaction, summary.signature);
+      return json({ ok: true, signature: summary.signature, confirmed });
+    }
+
+    const listingId = String(body.listingId || "");
+    const buyer = body.action === "submit-payment" ? "" : String(body.buyer || "");
+    if (!/^[0-9a-f-]{36}$/i.test(listingId)) return json({ ok: false, error: "Invalid request" }, 400);
+    if (body.action !== "submit-payment" && !BASE58.test(buyer)) return json({ ok: false, error: "Invalid request" }, 400);
+
+    // The listing's own network decides where the sale is checked and delivered.
+    const { data: row } = await admin.from("nft_listings").select("network, status, seller_address").eq("id", listingId).maybeSingle();
+    if (!row) return json({ ok: false, error: "Listing not found" }, 404);
+    const network = listingNetwork(row.network);
+    await requireAdminForTest(network);
+
+    // Buyer payment: relayed on the listing's own network, never one the browser picks.
+    if (body.action === "submit-payment") {
+      if (row.status !== "active") return json({ ok: false, error: "This listing is no longer available" }, 409);
+      let summary;
+      try { summary = readSignedTransaction(base64ToBytes(body.transaction)); }
+      catch { return json({ ok: false, error: "Invalid transaction" }, 400); }
+      // Only relay payments that pay this listing's seller.
+      if (!summary.accounts.includes(row.seller_address)) return json({ ok: false, error: "This payment is not for this listing" }, 400);
+      const { confirmed } = await relaySignedTransaction(rpcUrl(network), body.transaction, summary.signature);
+      return json({ ok: true, signature: summary.signature, confirmed });
     }
     const umi = makeUmi(network);
 
@@ -171,9 +224,11 @@ Deno.serve(async (req) => {
       const balance = await umi.rpc.getBalance(umi.identity.publicKey);
       const unfunded = deliveryFundingError(network, balance.basisPoints, String(umi.identity.publicKey));
       if (unfunded) return json({ ok: false, error: unfunded }, 503);
+      const latest = await umi.rpc.getLatestBlockhash({ commitment: "confirmed" });
       return json({
         ok: true,
         network,
+        blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight,
         memo: `TheLilyPad:v1:marketplace:buy:listing=${listingId}`,
         recipients: q.recipients.map((r) => ({ ...r, lamports: r.lamports.toString() })),
         price: toSol(q.price), platformFee: toSol(q.fee), royalty: toSol(q.royalty), sellerProceeds: toSol(q.sellerAmt),
