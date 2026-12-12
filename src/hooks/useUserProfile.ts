@@ -37,6 +37,11 @@ export interface UserProfile {
 
 }
 
+/** The database refuses a profile wallet that was not proven by the signed wallet-link step. */
+const WALLET_PROOF_MESSAGE = 'Approve your wallet link first (Wait Room or Profile settings), then try again.';
+const needsWalletProof = (error: { message?: string } | null | undefined) =>
+    !!error?.message?.includes('wallet_proof_required');
+
 export const useUserProfile = () => {
     const { address, isConnected, network } = useWallet();
     const { chain } = useChain();
@@ -150,10 +155,12 @@ export const useUserProfile = () => {
                 .select(PUBLIC_PROFILE_COLUMNS)
                 .single();
 
+            if (needsWalletProof(insertError)) throw new Error(WALLET_PROOF_MESSAGE);
             if (!insertError) {
                 finalProfile = data as UserProfile;
             }
         } catch (e) {
+            if (e instanceof Error && e.message === WALLET_PROOF_MESSAGE) throw e;
             console.warn("Supabase creation failed, falling back to local state");
         }
 
@@ -186,10 +193,12 @@ export const useUserProfile = () => {
                 .select(PUBLIC_PROFILE_COLUMNS)
                 .single();
 
+            if (needsWalletProof(updateError)) throw new Error(WALLET_PROOF_MESSAGE);
             if (!updateError) {
                 finalProfile = data as UserProfile;
             }
         } catch (e) {
+            if (e instanceof Error && e.message === WALLET_PROOF_MESSAGE) throw e;
             console.warn("Supabase update failed");
         }
 
@@ -227,10 +236,12 @@ export const useUserProfile = () => {
                 .select(PUBLIC_PROFILE_COLUMNS)
                 .single();
 
+            if (needsWalletProof(upsertError)) throw new Error(WALLET_PROOF_MESSAGE);
             if (!upsertError) {
                 finalProfile = data as UserProfile;
             }
         } catch (e) {
+            if (e instanceof Error && e.message === WALLET_PROOF_MESSAGE) throw e;
             console.warn("Supabase save failed");
         }
 

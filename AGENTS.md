@@ -38,3 +38,4 @@
 - Solana marketplace quote, payment verification, delivery and retries use the immutable listing network, never a client-selected RPC; devnet creation and purchases require a verified admin, test listings stay hidden from members and test sales use `test_sold` so they do not inflate real sales totals.
 - Every Solana launchpad deploy needs its own verified fee (`_shared/deployPayment.ts`); the server-only `deploy_payments` ledger makes a payment single-use, and deploy and refund each write their marker before reading the other's so a payment is never both spent and refunded.
 - `getCallerWallets` trusts only the profile wallet, never typed-in `linked_wallets`; shop files upload directly under storage rules; tip wallets are disclosed only for streamers with a public stream.
+- Only `link-wallet` sets a profile's wallet; the `protect_profile_wallet` trigger blocks member changes, as payment checks trust it.
