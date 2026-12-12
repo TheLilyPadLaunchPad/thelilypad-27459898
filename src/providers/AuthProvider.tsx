@@ -1,18 +1,12 @@
-import React, { createContext, useContext, useReducer, useEffect } from "react";
+import React, { useReducer, useEffect } from "react";
 import { useWallet } from "@/providers/WalletProvider";
-import { useUserProfile, UserProfile } from "@/hooks/useUserProfile";
+import { useUserProfile } from "@/hooks/useUserProfile";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { authReducer } from "@/auth/authMachine";
 import { AuthState } from "@/auth/authTypes";
 
-interface AuthContextType {
-    state: AuthState;
-    walletAddress: string | null;
-    profile: UserProfile | null;
-    isAdmin: boolean;
-}
-
-const AuthContext = createContext<AuthContextType | null>(null);
+import { AuthContext } from "@/auth/authContext";
+export { useAuth } from "@/auth/authContext";
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const wallet = useWallet();
@@ -75,8 +69,3 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
 };
 
-export const useAuth = () => {
-    const ctx = useContext(AuthContext);
-    if (!ctx) throw new Error("useAuth must be used within AuthProvider");
-    return ctx;
-};

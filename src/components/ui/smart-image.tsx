@@ -33,6 +33,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
     quality = 72,
     fallbackSrc = "/placeholder.svg",
     priority = false,
+    fetchPriority,
     sizes,
     className,
     onError,
@@ -65,7 +66,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
             alt={alt}
             loading={priority ? "eager" : "lazy"}
             decoding={priority ? "sync" : "async"}
-            {...(priority ? { fetchPriority: "high" as const } : {})}
+            {...(priority || fetchPriority ? { fetchpriority: priority ? "high" : fetchPriority } : {})}
             className={cn(
                 "transition-opacity duration-300",
                 loaded ? "opacity-100" : "opacity-0",

@@ -1,5 +1,7 @@
 # Task Roadmap
 
+- [x] Remove React image-priority warnings and isolate account context from provider hot updates; regression test passes, signed-in Wait Room and account screen render at 595×715 without errors, including after a provider hot update.
+
 - [x] Fix Irys funding wallet compatibility and pass the active Solana provider through all upload paths; six adapter checks and eleven wallet integration checks pass, browser signing/broadcast check succeeds, preview compiles, and independent review is clean. Real paid upload still requires wallet approval and SOL.
 
 - [x] Correct Solana test-network wallet balances: protected native SOL lookup, both SPL programs, and cluster-specific display; 15 test groups pass and a temporary admin's signature-linked wallet reads both Testnet and Devnet successfully. Existing requesting account has no saved wallet, so its real-wallet balance remains unverified.
