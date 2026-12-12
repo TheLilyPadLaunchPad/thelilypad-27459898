@@ -1,0 +1,1 @@
+- SPL token balances use a fixed read-only RPC method after non-guest authentication and saved-wallet ownership checks; test networks require a verified admin and fallbacks stay on the requested network to prevent unauthorized quota use and wrong-chain balances.

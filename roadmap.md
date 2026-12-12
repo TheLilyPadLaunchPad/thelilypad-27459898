@@ -1,6 +1,6 @@
 # Task Roadmap
 
-- [ ] Fix SPL token balances through authenticated wallet-bound lookup, remove expired RPC, and verify fallback/error handling.
+- [x] Fix SPL token balances through authenticated wallet-bound lookup, remove expired RPC, and verify fallback/error handling; 17 tests pass, build OK, and a signed-in synthetic wallet approval/readback succeeds against the deployed service. Real browser-wallet connection remains unverified.
 
 - [x] Enable admin-only Solana Devnet marketplace listing, quote, payment verification and delivery; test listings and sales stay separate from real ones. Seven new tests and five related access tests pass; deployed service config returns 200, invalid input 400 and unsigned quote 401.
 - [x] Devnet marketplace check: mints now save the asset address needed for listing, quotes stop a buyer when the delivery wallet has no SOL, and test listings are labelled.
