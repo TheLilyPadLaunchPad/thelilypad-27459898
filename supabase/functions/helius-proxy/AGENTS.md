@@ -1,1 +1,2 @@
 - SPL token balances use a fixed read-only RPC method after non-guest authentication and saved-wallet ownership checks; test networks require a verified admin and fallbacks stay on the requested network to prevent unauthorized quota use and wrong-chain balances.
+- Native SOL uses the same protected cluster-bound lookup, while SPL inventory reads both legacy and Token-2022 programs; browser RPC failures and incomplete inventories must never look like confirmed zero balances.

@@ -1,5 +1,7 @@
 # Task Roadmap
 
+- [x] Correct Solana test-network wallet balances: protected native SOL lookup, both SPL programs, and cluster-specific display; 15 test groups pass and a temporary admin's signature-linked wallet reads both Testnet and Devnet successfully. Existing requesting account has no saved wallet, so its real-wallet balance remains unverified.
+
 - [x] Restore admin Solana Devnet/Testnet selection without reloads; exact Reown IDs and distinct Testnet RPC stay synchronized, strict switching rejects failures/no-ops, and members remain mainnet-only. Twelve test groups pass; requesting-user admin selection verified at 390×844, 595×715 and desktop, guest controls hidden. Real connected-wallet switching still needs a browser wallet.
 
 - [x] Fix SPL token balances through authenticated wallet-bound lookup, remove expired RPC, and verify fallback/error handling; 17 tests pass, build OK, and a signed-in synthetic wallet approval/readback succeeds against the deployed service. Real browser-wallet connection remains unverified.

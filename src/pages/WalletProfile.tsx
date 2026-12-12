@@ -59,7 +59,7 @@ interface Transaction {
 }
 
 export default function WalletProfile() {
-  const { address, isConnected, balance, disconnect, network, chainType } = useWallet();
+  const { address, isConnected, balance, balanceError, disconnect, network, chainType } = useWallet();
   const { profile, updateProfile } = useUserProfile();
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
@@ -77,7 +77,7 @@ export default function WalletProfile() {
   // Chain-config-driven display — covers SOL, MON and any future chain in CHAINS
   const chainCfg = CHAINS[chainType as SupportedChain] ?? CHAINS.solana;
   const balanceSymbol = chainCfg.symbol;
-  const chainDisplayName = chainCfg.name;
+  const chainDisplayName = network === 'mainnet' ? chainCfg.name : `${chainCfg.name} ${network === 'testnet' ? 'Testnet' : 'Devnet'}`;
 
   // Live USD price for the connected chain's native token
   const priceSymbol = balanceSymbol === "SOL" ? "SOL" : balanceSymbol === "MON" ? "MON" : "ETH";
@@ -241,7 +241,7 @@ export default function WalletProfile() {
   };
 
   const formatBalance = (bal: string | null) => {
-    if (!bal) return "0.00";
+    if (bal === null) return "—";
     return parseFloat(bal).toFixed(4);
   };
 
@@ -318,7 +318,8 @@ export default function WalletProfile() {
                 <div className="text-2xl sm:text-3xl md:text-4xl font-bold">
                   {formatBalance(balance)} <span className="text-sm sm:text-lg text-muted-foreground">{balanceSymbol}</span>
                 </div>
-                {spotPrice && balance && (
+                {chainType === 'solana' && balanceError && <p className="text-xs text-destructive mt-1">{balanceError}</p>}
+                {network === 'mainnet' && spotPrice && balance && (
                   <div className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                     ≈ {toUSD(balance)}
                     <span className="ml-1.5 opacity-60">@ ${spotPrice.toFixed(4)}/{balanceSymbol}</span>

@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { NetworkType, getSolanaRpcUrl } from "@/config/solana";
 import { toast } from "sonner";
-import { Connection, PublicKey } from "@solana/web3.js";
+import { Connection } from "@solana/web3.js";
+import { requestSolBalance } from "@/lib/splTokenRequest";
+import { useAccountSession } from "@/hooks/useAccountSession";
 import { useChain } from "./ChainProvider";
 import { setStoredChain, CHAINS } from "@/config/chains";
 import { connectEvmChain, getEvmBalance } from "@/lib/evmWallets";
@@ -31,6 +33,7 @@ interface WalletState {
   isConnecting: boolean;
   isTransactionPending: boolean;
   balance: string | null;
+  balanceError?: string | null;
   network: NetworkType;
   walletType: WalletType | null;
   chainType: ChainType;
@@ -70,12 +73,9 @@ export const useWallet = () => {
   return context;
 };
 
-const formatSolanaBalance = (lamports: number): string => {
-  return (lamports / 1_000_000_000).toFixed(4);
-};
-
 export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { chain } = useChain();
+  const { user, loading: accountLoading } = useAccountSession();
   const adminNetworkAccess = useAdminNetworkAccess();
   
   // Reown Hooks
@@ -114,15 +114,25 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return new Connection(getSolanaRpcUrl(state.network), 'confirmed');
   }, [state.network]);
 
-  const fetchSolanaBalance = useCallback(async (address: string) => {
-    try {
-      const balance = await connection.getBalance(new PublicKey(address));
-      return formatSolanaBalance(balance);
-    } catch (error) {
-      console.error("Error fetching Solana balance:", error);
-      return null;
-    }
-  }, [connection]);
+  useEffect(() => {
+    if (!state.address || !state.isConnected || state.chainType !== 'solana') return;
+    let cancelled = false;
+    const owner = state.address;
+    const network = state.network;
+    setState(prev => ({ ...prev, balance: null, balanceError: null }));
+    const refresh = async () => {
+      if (accountLoading) return;
+      try {
+        const balance = await requestSolBalance(supabase, owner, network);
+        if (!cancelled) setState(prev => ({ ...prev, balance, balanceError: null }));
+      } catch (error) {
+        if (!cancelled) setState(prev => ({ ...prev, balance: null, balanceError: error instanceof Error ? error.message : 'Balance temporarily unavailable.' }));
+      }
+    };
+    void refresh();
+    const interval = setInterval(refresh, 30000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [state.address, state.isConnected, state.chainType, state.network, user, accountLoading]);
 
   // Accounts are email sign-ins; wallets only connect and sign transactions.
   // Reports whether a real (non-guest) account session is active.
@@ -176,13 +186,11 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else if (isReownConnected && reownAddress) {
         // Connecting a Solana wallet never prompts for a signature; the
         // account session comes from email sign-in.
-        const balance = await fetchSolanaBalance(reownAddress);
         if (cancelled) return;
         setState(prev => ({
           ...prev,
           address: reownAddress,
           isConnected: true,
-          balance,
           walletType: "reown",
           chainType: "solana",
           isConnecting: false
@@ -214,7 +222,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     
     syncReown();
     return () => { cancelled = true; };
-  }, [isReownConnected, reownAddress, reownStatus, reownNamespace, reownEvmChain, reownEvmProvider, fetchSolanaBalance]);
+  }, [isReownConnected, reownAddress, reownStatus, reownNamespace, reownEvmChain, reownEvmProvider]);
 
   // Sync Reown's selected network (mainnet / devnet / testnet) into our internal state
   useEffect(() => {
@@ -223,7 +231,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }, adminNetworkAccess);
     if (next) {
       const target = next;
-      setState(prev => prev.network === target ? prev : { ...prev, network: target });
+      setState(prev => prev.network === target ? prev : { ...prev, network: target, balance: null, balanceError: null });
       try { localStorage.setItem('solanaNetwork', target); } catch {}
     }
   }, [caipNetwork, adminNetworkAccess]);

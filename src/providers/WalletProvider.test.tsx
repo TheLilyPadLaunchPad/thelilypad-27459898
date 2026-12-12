@@ -43,6 +43,8 @@ const provider = {
   },
 };
 let accountSession: { user: { is_anonymous: boolean } } | null = null;
+const balanceRequests: string[] = [];
+let balanceFails = false;
 let signOutCalls = 0;
 const auth = {
   getSession: async () => ({ data: { session: accountSession } }),
@@ -79,7 +81,11 @@ mock.module('@reown/appkit/networks', () => ({ solana: solanaNetwork, solanaDevn
 mock.module('@/integrations/reown/appkit', () => ({ REOWN_EVM_NETWORKS: {}, evmChainKeyFromId: () => 'monad', areAdminTestNetworksEnabled: () => adminAccess,
   getReownAppKit: () => ({ switchNetwork, getChainId: () => activeNetworkId }),
 }));
-mock.module('@/integrations/supabase/client', () => ({ supabase: { auth } }));
+mock.module('@/integrations/supabase/client', () => ({ supabase: { auth, functions: { invoke: async (_name: string, options: { body: { network: string } }) => {
+  balanceRequests.push(options.body.network);
+  return balanceFails ? { data: null, error: { context: { status: 502 } } } : { data: { lamports: options.body.network === 'testnet' ? 2_000_000_000 : options.body.network === 'devnet' ? 3_000_000_000 : 1_000_000_000 }, error: null };
+} } } }));
+mock.module('@/hooks/useAccountSession', () => ({ useAccountSession: () => ({ user: accountSession?.user ?? null, loading: false }) }));
 mock.module('@/config/solana', () => ({ getSolanaRpcUrl: () => 'https://rpc.invalid' }));
 mock.module('@solana/web3.js', () => ({ Connection: class { async getBalance() { return 0; } }, PublicKey: class {} }));
 mock.module('./ChainProvider', () => ({ useChain: () => ({ chain: { id: 'solana' } }) }));
@@ -231,6 +237,41 @@ test('members cannot request Devnet or Testnet', async () => {
     await assert.rejects(currentWallet().switchNetwork('testnet'), /admin account/);
     assert.equal(currentWallet().network, 'mainnet');
   } finally {
+    await act(async () => { renderer.unmount(); });
+  }
+});
+
+test('connected admin balances read Testnet and Devnet rather than mainnet', async () => {
+  accountSession = { access_token: 'synthetic', user: { is_anonymous: false } } as typeof accountSession;
+  adminAccess = true;
+  setAdminNetworkAccess(true);
+  selectedSolanaNetwork = testnetNetwork;
+  const renderer = await render();
+  try {
+    assert.equal(currentWallet().network, 'testnet');
+    assert.equal(currentWallet().balance, '2.0000');
+    await act(async () => { await currentWallet().switchNetwork('devnet'); });
+    assert.equal(currentWallet().balance, '3.0000');
+    assert.equal(balanceRequests.at(-1), 'devnet');
+  } finally {
+    accountSession = null;
+    selectedSolanaNetwork = solanaNetwork;
+    adminAccess = false;
+    await act(async () => { setAdminNetworkAccess(false); renderer.unmount(); });
+  }
+});
+
+test('failed balance lookup never presents zero as a confirmed balance', async () => {
+  accountSession = { access_token: 'synthetic', user: { is_anonymous: false } } as typeof accountSession;
+  balanceFails = true;
+  const renderer = await render();
+  try {
+    assert.equal(currentWallet().isConnected, true);
+    assert.equal(currentWallet().balance, null);
+    assert.match(currentWallet().balanceError ?? '', /temporarily unavailable/);
+  } finally {
+    accountSession = null;
+    balanceFails = false;
     await act(async () => { renderer.unmount(); });
   }
 });

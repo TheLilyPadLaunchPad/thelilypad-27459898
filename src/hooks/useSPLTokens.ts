@@ -52,6 +52,7 @@ export function useSPLTokens() {
     }
 
     setIsLoading(true);
+    setTokens([]);
     setError(null);
 
     try {

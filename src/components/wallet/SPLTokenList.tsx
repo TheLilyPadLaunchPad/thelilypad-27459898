@@ -36,7 +36,7 @@ const TokenRow: React.FC<{ token: SPLToken; compact?: boolean; network: string }
 }) => {
   const explorerUrl = network === "mainnet"
     ? `https://explorer.solana.com/address/${token.mint}`
-    : `https://explorer.solana.com/address/${token.mint}?cluster=devnet`;
+    : `https://explorer.solana.com/address/${token.mint}?cluster=${network}`;
 
   return (
     <div className={`flex items-center justify-between ${compact ? 'py-1.5' : 'py-2'} px-2 rounded-md hover:bg-accent/50 transition-colors`}>
@@ -132,7 +132,7 @@ export const SPLTokenList: React.FC<SPLTokenListProps> = ({
     return (
       <div className="p-3 text-center text-muted-foreground">
         <Coins className="w-6 h-6 mx-auto mb-1 opacity-50" />
-        <p className="text-xs">No SPL tokens found</p>
+        <p className="text-xs">No SPL tokens found on {network === 'mainnet' ? 'Mainnet' : network === 'testnet' ? 'Testnet' : 'Devnet'}</p>
       </div>
     );
   }

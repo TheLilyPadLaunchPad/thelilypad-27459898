@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getCallerWallets } from "../_shared/callerWallets.ts";
-import { fetchSplTokenAccounts, type SplNetwork } from "./splTokens.ts";
+import { fetchSplTokenAccounts, fetchSolBalance, type SplNetwork } from "./splTokens.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -51,7 +51,8 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
 
-  if (new URL(req.url).searchParams.get("action") === "spl-tokens") {
+  const balanceAction = new URL(req.url).searchParams.get("action");
+  if (balanceAction === "spl-tokens" || balanceAction === "sol-balance") {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
       status, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
@@ -69,6 +70,10 @@ serve(async (req) => {
       if (error || admin !== true) return json({ error: "Test networks require admin access" }, 403);
     }
     try {
+      if (balanceAction === "sol-balance") {
+        const lamports = await fetchSolBalance(body.owner, body.network as SplNetwork, Deno.env.get("HELIUS_API_KEY"));
+        return json({ lamports });
+      }
       const accounts = await fetchSplTokenAccounts(body.owner, body.network as SplNetwork, Deno.env.get("HELIUS_API_KEY"));
       return json({ accounts });
     } catch {

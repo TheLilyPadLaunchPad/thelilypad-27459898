@@ -51,6 +51,7 @@ export const ConnectWallet: React.FC<ConnectWalletProps> = ({
     isConnected,
     isConnecting,
     balance,
+    balanceError,
     connect,
     connectWithOAuth,
     disconnect,
@@ -71,7 +72,7 @@ export const ConnectWallet: React.FC<ConnectWalletProps> = ({
   };
 
   const formatBalance = (bal: string | null) => {
-    if (!bal) return "0.00";
+    if (bal === null) return "—";
     return parseFloat(bal).toFixed(4);
   };
 
@@ -182,6 +183,7 @@ export const ConnectWallet: React.FC<ConnectWalletProps> = ({
               {renderChainIcon("w-5 h-5")}
               <span className="text-lg font-semibold">{formatBalance(balance)} {balanceSymbol}</span>
             </div>
+            {chainType === 'solana' && balanceError && <p className="text-xs text-destructive">{balanceError}</p>}
           </div>
 
           <div className="px-3 py-2"><AdminSolanaNetworkSelect /></div>
