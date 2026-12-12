@@ -1,5 +1,7 @@
 # Task Roadmap
 
+- [x] Fix Irys funding wallet compatibility and pass the active Solana provider through all upload paths; six adapter checks and eleven wallet integration checks pass, browser signing/broadcast check succeeds, preview compiles, and independent review is clean. Real paid upload still requires wallet approval and SOL.
+
 - [x] Correct Solana test-network wallet balances: protected native SOL lookup, both SPL programs, and cluster-specific display; 15 test groups pass and a temporary admin's signature-linked wallet reads both Testnet and Devnet successfully. Existing requesting account has no saved wallet, so its real-wallet balance remains unverified.
 
 - [x] Restore admin Solana Devnet/Testnet selection without reloads; exact Reown IDs and distinct Testnet RPC stay synchronized, strict switching rejects failures/no-ops, and members remain mainnet-only. Twelve test groups pass; requesting-user admin selection verified at 390×844, 595×715 and desktop, guest controls hidden. Real connected-wallet switching still needs a browser wallet.

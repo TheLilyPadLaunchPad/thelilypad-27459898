@@ -3,6 +3,7 @@ import { NetworkType, getSolanaRpcUrl } from "@/config/solana";
 import { toast } from "sonner";
 import { Connection } from "@solana/web3.js";
 import { requestSolBalance } from "@/lib/splTokenRequest";
+import { setArweaveSolanaProvider } from '@/integrations/arweave/solanaWalletAdapter';
 import { useAccountSession } from "@/hooks/useAccountSession";
 import { useChain } from "./ChainProvider";
 import { setStoredChain, CHAINS } from "@/config/chains";
@@ -107,6 +108,11 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Transport connection is distinct from authenticated sign-in. Keep this
   // in memory so failed signing/retries and balance updates cannot recount it.
   const trackedReownConnection = useRef<{ address: string; namespace: string } | null>(null);
+
+  useEffect(() => {
+    setArweaveSolanaProvider(isReownConnected && reownNamespace === 'solana' ? reownProvider : undefined);
+    return () => setArweaveSolanaProvider(undefined);
+  }, [isReownConnected, reownNamespace, reownProvider, reownAddress]);
 
   const connection = useMemo(() => {
     // We map Reown's network state to our custom connection object so existing RPC calls work

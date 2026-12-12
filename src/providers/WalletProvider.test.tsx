@@ -88,6 +88,8 @@ mock.module('@/integrations/supabase/client', () => ({ supabase: { auth, functio
 mock.module('@/hooks/useAccountSession', () => ({ useAccountSession: () => ({ user: accountSession?.user ?? null, loading: false }) }));
 mock.module('@/config/solana', () => ({ getSolanaRpcUrl: () => 'https://rpc.invalid' }));
 mock.module('@solana/web3.js', () => ({ Connection: class { async getBalance() { return 0; } }, PublicKey: class {} }));
+let uploadProvider: unknown;
+mock.module('@/integrations/arweave/solanaWalletAdapter', () => ({ setArweaveSolanaProvider: (provider: unknown) => { uploadProvider = provider; } }));
 mock.module('./ChainProvider', () => ({ useChain: () => ({ chain: { id: 'solana' } }) }));
 mock.module('@/config/chains', () => ({ setStoredChain: () => {}, CHAINS: { solana: { networks: { mainnet: {} } } } }));
 mock.module('@/lib/evmWallets', () => ({ getEvmBalance: async () => '0', connectEvmChain: async () => {} }));
@@ -128,6 +130,19 @@ test('a Solana wallet connects through Reown without any signature prompt', asyn
     assert.equal(currentWallet().chainType, 'solana');
     assert.equal(signingCalls, 0);
   } finally {
+    await act(async () => { renderer.unmount(); });
+  }
+});
+
+test('uploads receive the active Solana wallet and clear it when disconnected', async () => {
+  const renderer = await render();
+  try {
+    assert.equal(uploadProvider, provider);
+    connected = false;
+    await act(async () => { renderer.update(<WalletProvider><Probe /></WalletProvider>); });
+    assert.equal(uploadProvider, undefined);
+  } finally {
+    connected = true;
     await act(async () => { renderer.unmount(); });
   }
 });

@@ -27,6 +27,7 @@ import Arweave from "arweave";
 import { WebUploader } from "@irys/web-upload";
 import { WebSolana } from "@irys/web-upload-solana";
 import { getRpcUrl, type NetworkType } from "@/config/solana";
+import { createIrysSolanaWallet, getArweaveSolanaProvider, type SolanaUploadProvider } from './solanaWalletAdapter';
 
 // ───────────────────────────── Configuration ─────────────────────────────
 
@@ -60,31 +61,22 @@ export class ArweaveWalletMissingError extends Error {
   }
 }
 
-interface SolanaWalletProvider {
-  isConnected?: boolean;
-  publicKey?: { toString(): string } | null;
-  connect: (opts?: { onlyIfTrusted?: boolean }) => Promise<{ publicKey: { toString(): string } }>;
-  disconnect?: () => Promise<void>;
-  signTransaction: (tx: unknown) => Promise<unknown>;
-  signAllTransactions?: (txs: unknown[]) => Promise<unknown[]>;
-  signMessage?: (msg: Uint8Array) => Promise<{ signature: Uint8Array } | Uint8Array>;
-}
-
-function getSolanaProvider(): SolanaWalletProvider {
+function getSolanaProvider(explicit?: SolanaUploadProvider): SolanaUploadProvider {
+  const active = explicit ?? getArweaveSolanaProvider();
+  if (active) return active;
   if (typeof window === "undefined") throw new ArweaveWalletMissingError();
-  
-  // Try to get provider from WalletProvider/Reown
-  const w = window as any;
-  const provider: SolanaWalletProvider | undefined = w.solana;
+  const w = window as unknown as { solana?: SolanaUploadProvider; phantom?: { solana?: SolanaUploadProvider } };
+  const provider = w.phantom?.solana ?? w.solana;
   if (!provider) throw new ArweaveWalletMissingError();
   return provider;
 }
 
 /** True if a Solana wallet provider is detected in this browser. */
 export function isArweaveWalletAvailable(): boolean {
+  if (getArweaveSolanaProvider()) return true;
   if (typeof window === "undefined") return false;
   const w = window as any;
-  return !!w.solana;
+  return !!(w.phantom?.solana ?? w.solana);
 }
 
 /**
@@ -93,11 +85,13 @@ export function isArweaveWalletAvailable(): boolean {
  */
 export async function ensureArweaveWalletConnected(): Promise<string> {
   const provider = getSolanaProvider();
-  if (provider.isConnected && provider.publicKey) {
+  if (provider.publicKey) {
     return provider.publicKey.toString();
   }
-  const res = await provider.connect();
-  return res.publicKey.toString();
+  const res = await provider.connect?.();
+  const key = provider.publicKey ?? (typeof res === 'string' ? res : res?.publicKey);
+  if (!key) throw new ArweaveWalletMissingError();
+  return key.toString();
 }
 
 /**
@@ -117,11 +111,12 @@ const IRYS_NODE = "https://node1.irys.xyz";
 
 let cachedUploader: any = null;
 let cachedFor: string | null = null;
+let cachedProvider: SolanaUploadProvider | undefined;
 
-async function getIrysUploader() {
-  const provider = getSolanaProvider();
-  await ensureArweaveWalletConnected();
-  const pk = provider.publicKey?.toString() ?? null;
+async function getIrysUploader(explicit?: SolanaUploadProvider) {
+  const provider = getSolanaProvider(explicit);
+  const wallet = await createIrysSolanaWallet(provider);
+  const pk = wallet.publicKey.toString();
 
   // Resolve network from localStorage (set by WalletProvider).
   let network: NetworkType = "mainnet";
@@ -134,7 +129,7 @@ async function getIrysUploader() {
 
   // Cache key includes network so toggling devnet/mainnet rebuilds the uploader.
   const cacheKey = `${pk}:${network}`;
-  if (cachedUploader && cachedFor === cacheKey) return cachedUploader;
+  if (cachedUploader && cachedFor === cacheKey && cachedProvider === provider) return cachedUploader;
 
   // Resolve a healthy RPC URL: explicit override > user-preferred (per network) > best public.
   // Public api.mainnet-beta.solana.com frequently returns 403 to browsers, which breaks
@@ -148,18 +143,19 @@ async function getIrysUploader() {
   // into Irys's signer. Funding is paid from the connected SOL wallet.
   // For devnet/testnet, switch Irys to its devnet node which accepts devnet SOL —
   // otherwise the uploader tries to fund the mainnet node from a devnet wallet and fails.
-  let builder = WebUploader(WebSolana).withProvider(provider as any);
+  let builder = WebUploader(WebSolana).withProvider(wallet);
   if (network !== "mainnet") {
     builder = builder.devnet();
   }
   const uploader = await builder.withRpc(rpcUrl);
   cachedUploader = uploader;
   cachedFor = cacheKey;
+  cachedProvider = provider;
   return uploader;
 }
 
-async function ensureFundedFor(bytes: number) {
-  const uploader = await getIrysUploader();
+async function ensureFundedFor(bytes: number, provider?: SolanaUploadProvider) {
+  const uploader = await getIrysUploader(provider);
   // Sub-100KiB uploads on Irys are free.
   if (bytes < 100 * 1024) return uploader;
   const price = await uploader.getPrice(bytes);
@@ -229,9 +225,9 @@ function buildTags(contentType: string | undefined, tags: ArweaveTag[]) {
  */
 export async function uploadBytes(
   data: Uint8Array,
-  opts: { contentType?: string; tags?: ArweaveTag[] } = {}
+  opts: { contentType?: string; tags?: ArweaveTag[]; solanaProvider?: SolanaUploadProvider } = {}
 ): Promise<ArweaveUploadResult> {
-  const uploader = await ensureFundedFor(data.byteLength);
+  const uploader = await ensureFundedFor(data.byteLength, opts.solanaProvider);
   const tags = buildTags(opts.contentType, opts.tags ?? []);
   // Irys SDK accepts Buffer; in browser, Uint8Array works via the bundled polyfill.
   const buf = Buffer.from(data);

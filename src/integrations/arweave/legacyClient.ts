@@ -6,12 +6,12 @@
  * call sites that import from `@/integrations/arweave/legacyClient` keep working
  * during/after the native-Arweave migration.
  *
- * Behavioural differences from the old Irys client (silently applied):
- *   • All uploads are real Arweave txs signed by the user's ArConnect /
- *     Wander wallet — the `wallet` argument is ignored.
- *   • There is no node balance. `preFundIrysForBatch` is a no-op,
- *     `getIrysBalance` / `checkIrysBalanceThreshold` reflect the user's
- *     native AR balance.
+ * Uploads use Irys funded in SOL by the explicit connected provider.
+ * Legacy compatibility notes (some deprecated helpers remain no-ops):
+ *   • Uploads are bundled by Irys, signed with the connected Solana wallet;
+ *     the wallet descriptor is not a signer.
+ *   • `preFundIrysForBatch` is a no-op; uploads fund on demand.
+ *     `getIrysBalance` / `checkIrysBalanceThreshold` reflect funded SOL.
  *   • `isMutable` keeps the `Root-TX` tag convention so historical chains
  *     remain queryable via GraphQL, but there is no mutable gateway —
  *     `getIrysMutableUrl(txId)` returns the public gateway URL for that tx.
@@ -143,6 +143,7 @@ export async function uploadToArweave(
   const result = await withRetry(
     () => uploadBytes(bytes, {
       contentType,
+      solanaProvider: _solanaProvider,
       tags: buildTags(contentType, customTags, isMutable ? rootTx : undefined),
     }),
     `upload(${(file as File).name ?? "blob"})`,
@@ -165,6 +166,7 @@ export async function uploadMetadataToArweave(
   const result = await withRetry(
     () => uploadBytes(bytes, {
       contentType: "application/json",
+      solanaProvider: _solanaProvider,
       tags: buildTags("application/json", customTags, isMutable ? rootTx : undefined),
     }),
     "uploadJson",
@@ -297,11 +299,11 @@ export interface BatchUploadResponse {
 }
 
 /**
- * Batch upload that mirrors the old Irys batch surface. Under the hood each
- * file is now its own user-signed Arweave tx — there is no bundler. The
- * `concurrency` knob still applies per-window; `feeMultiplier`, `skipFunding`,
- * `wallet`, `solanaProvider` are accepted for signature compatibility and
- * ignored. `manifestUri` is no longer produced (no Irys onchain folder).
+ * Batch upload that mirrors the old Irys batch surface. Files are bundled
+ * through Irys. `concurrency` applies per-window; the legacy feeMultiplier
+ * and skipFunding arguments are ignored. `wallet` is a descriptor;
+ * `solanaProvider` supplies the connected signer.
+ * `manifestUri` is no longer produced.
  */
 export async function uploadBatchToArweave(
   items: BatchUploadItem[],
@@ -365,6 +367,7 @@ export async function uploadBatchToArweave(
         const imgBytes = new Uint8Array(await item.file.arrayBuffer());
         const imgRes = await withRetry(() => uploadBytes(imgBytes, {
           contentType: item.file.type || "image/png",
+          solanaProvider: _solanaProvider,
           tags: buildTags(item.file.type || "image/png", customTags, rootTag),
         }), `image #${globalIdx + 1}`);
         await maybeAwait(imgRes, true);
@@ -375,6 +378,7 @@ export async function uploadBatchToArweave(
           const tBytes = new Uint8Array(await processed.thumb.arrayBuffer());
           const tRes = await withRetry(() => uploadBytes(tBytes, {
             contentType: "image/webp",
+            solanaProvider: _solanaProvider,
             tags: buildTags("image/webp", customTags, rootTag),
           }), `thumb #${globalIdx + 1}`);
           await maybeAwait(tRes, true);
@@ -387,6 +391,7 @@ export async function uploadBatchToArweave(
           const pBytes = new Uint8Array(await processed.preview.arrayBuffer());
           const pRes = await withRetry(() => uploadBytes(pBytes, {
             contentType: "image/webp",
+            solanaProvider: _solanaProvider,
             tags: buildTags("image/webp", customTags, rootTag),
           }), `preview #${globalIdx + 1}`);
           await maybeAwait(pRes, true);
@@ -398,6 +403,7 @@ export async function uploadBatchToArweave(
         const metaBytes = new TextEncoder().encode(JSON.stringify(metadata, null, 2));
         const metaRes = await withRetry(() => uploadBytes(metaBytes, {
           contentType: "application/json",
+          solanaProvider: _solanaProvider,
           tags: buildTags("application/json", customTags, rootTag),
         }), `metadata #${globalIdx + 1}`);
         await maybeAwait(metaRes, true);
