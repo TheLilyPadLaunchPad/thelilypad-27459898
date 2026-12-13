@@ -22,6 +22,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
 import { base64ToBytes, readSignedTransaction } from "./txAccounts.ts";
 import { relaySignedTransaction } from "./relay.ts";
+import { blockedPayout, blockedPayoutMessage, FROZEN_MESSAGE, isFrozenAsset } from "./preflight.ts";
 import { assertNetworkAccess, deliveryFundingError, listingNetwork, solanaRpcUrl, soldStatus, type ListingNetwork } from "../_shared/marketplaceNetwork.ts";
 
 const ADDRESS = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
@@ -79,6 +80,7 @@ async function loadQuote(admin: any, umi: any, listingId: string, buyer: string)
   const asset: any = await fetchAsset(umi, publicKey(assetId));
   if (String(asset.owner) !== listing.seller_address)
     throw Object.assign(new Error("The seller no longer owns this NFT"), { status: 409 });
+  if (isFrozenAsset(asset)) throw Object.assign(new Error(FROZEN_MESSAGE), { status: 409 });
   const delegate = asset.transferDelegate?.authority;
   const platform = String(umi.identity.publicKey);
   if (!delegate || delegate.type !== "Address" || String(delegate.address) !== platform)
@@ -177,6 +179,7 @@ Deno.serve(async (req) => {
         try { asset = await fetchAsset(umi, publicKey(body.asset)); }
         catch { return json({ ok: false, error: `This NFT wasn't found on Solana ${network === "devnet" ? "Devnet" : "Mainnet"}.` }, 404); }
         if (String(asset.owner) !== body.seller) return json({ ok: false, error: "This wallet doesn't own the NFT" }, 409);
+        if (isFrozenAsset(asset)) return json({ ok: false, error: FROZEN_MESSAGE }, 409);
         const latest = await umi.rpc.getLatestBlockhash({ commitment: "confirmed" });
         return json({
           ok: true, network, delegate,
@@ -224,7 +227,35 @@ Deno.serve(async (req) => {
       const balance = await umi.rpc.getBalance(umi.identity.publicKey);
       const unfunded = deliveryFundingError(network, balance.basisPoints, String(umi.identity.publicKey));
       if (unfunded) return json({ ok: false, error: unfunded }, 503);
+      // The network refuses a payout that leaves a wallet below its minimum balance.
+      const balances: Record<string, bigint> = {};
+      for (const address of new Set(q.recipients.map((r) => r.address))) {
+        balances[address] = (await umi.rpc.getBalance(publicKey(address))).basisPoints;
+      }
+      const blocked = blockedPayout(q.recipients, balances);
+      if (blocked) {
+        const { error, status } = blockedPayoutMessage(blocked, network);
+        return json({ ok: false, error }, status);
+      }
       const latest = await umi.rpc.getLatestBlockhash({ commitment: "confirmed" });
+      // Rehearse the hand-over before any money moves: a locked NFT or collection fails here, not after payment.
+      const rehearsal = await transferV1(umi, {
+        asset: publicKey(q.assetId),
+        newOwner: publicKey(buyer),
+        ...(q.collectionAddr ? { collection: publicKey(q.collectionAddr) } : {}),
+      }).setBlockhash(latest).buildAndSign(umi);
+      const simRes = await fetch(rpcUrl(network), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateTransaction",
+          params: [btoa(String.fromCharCode(...umi.transactions.serialize(rehearsal))), { encoding: "base64", commitment: "confirmed" }] }),
+        signal: AbortSignal.timeout(10_000),
+      }).then((r) => r.json()).catch(() => null);
+      if (!simRes?.result) return json({ ok: false, error: "The Solana network is not answering. Try again." }, 502);
+      if (simRes.result.value?.err) {
+        console.error("delivery rehearsal failed", listingId, JSON.stringify(simRes.result.value.err), (simRes.result.value.logs ?? []).slice(-3).join(" | "));
+        return json({ ok: false, error: "This NFT can't be handed over right now (it may be locked by its collection), so it can't be bought." }, 409);
+      }
       return json({
         ok: true,
         network,
