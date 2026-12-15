@@ -23,6 +23,7 @@
  *                                                once to confirm.
  */
 
+import { Buffer } from "@/lib/browserBuffer";
 import Arweave from "arweave";
 import { WebUploader } from "@irys/web-upload";
 import { WebSolana } from "@irys/web-upload-solana";

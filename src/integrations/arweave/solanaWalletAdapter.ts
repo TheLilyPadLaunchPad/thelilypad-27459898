@@ -1,3 +1,4 @@
+import { Buffer } from '@/lib/browserBuffer';
 import { PublicKey, Transaction, TransactionInstruction, type Connection, type SendOptions, type VersionedTransaction } from '@solana/web3.js';
 
 type UploadTransaction = Transaction | VersionedTransaction;

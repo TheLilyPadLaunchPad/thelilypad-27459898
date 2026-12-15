@@ -1,8 +1,14 @@
 import { createRoot } from "react-dom/client";
-import { Buffer } from "buffer";
+import { Buffer } from "@/lib/browserBuffer";
 import App from "./App.tsx";
 import "./index.css";
+import { cleanupLegacyAppWorkers } from "@/lib/legacyAppWorkers";
 import { initReownAppKit } from "@/integrations/reown/appkit";
+
+// Unregister obsolete app workers without reloading or touching upload drafts.
+if ("serviceWorker" in navigator) {
+  void cleanupLegacyAppWorkers(navigator.serviceWorker, window.location.origin);
+}
 
 // Initialise the Reown AppKit (WalletConnect) modal once on app boot so the
 // `<WalletConnectButton />` / `openWalletModal()` helpers are ready to use.

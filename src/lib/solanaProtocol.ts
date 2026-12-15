@@ -7,6 +7,7 @@
  */
 
 import { TransactionInstruction, PublicKey } from '@solana/web3.js';
+import { Buffer } from '@/lib/browserBuffer';
 
 // Protocol constants
 export const LILYPAD_PROTOCOL_ID = 'TheLilyPad';

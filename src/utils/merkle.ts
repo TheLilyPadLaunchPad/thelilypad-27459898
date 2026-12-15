@@ -1,7 +1,7 @@
 import { MerkleTree } from "merkletreejs";
 import { keccak_256 } from "js-sha3";
 import { PublicKey } from "@solana/web3.js";
-import { Buffer } from "buffer";
+import { Buffer } from "@/lib/browserBuffer";
 
 export interface AllowlistEntry {
     walletAddress: string;

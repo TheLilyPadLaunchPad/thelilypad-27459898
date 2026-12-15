@@ -2,7 +2,6 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
-import { VitePWA } from "vite-plugin-pwa";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { requirePublicEnvironment } from "./scripts/requirePublicEnvironment";
 
@@ -35,129 +34,7 @@ export default defineConfig(({ mode, command }) => {
     }),
     react(),
     mode === "development" && componentTagger(),
-    VitePWA({
-      registerType: "prompt",
-      // 'auto' lets vite-plugin-pwa inject the registration snippet into index.html
-      // so the browser always finds /sw.js from the right place
-      injectRegister: "auto",
-      includeAssets: ["favicon.ico", "robots.txt", "sitemap.xml", "auth-branding.webp"],
-      manifest: {
-        name: "The Lily Pad",
-        short_name: "LilyPad",
-        description: "Multi-chain NFT Launchpad & Marketplace — Solana & Monad",
-        theme_color: "#0a0f1a",
-        background_color: "#0a0f1a",
-        display: "standalone",
-        start_url: "/",
-        icons: [
-          {
-            src: "/favicon.ico",
-            sizes: "64x64",
-            type: "image/x-icon",
-          },
-        ],
-      },
-      // Never run the service worker in dev/preview: its dev loader crashes
-      // without a hot-reload channel and a preview worker can serve stale builds.
-      devOptions: {
-        enabled: false,
-      },
-      workbox: {
-        maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
-        // Precache HTML entry point + all compiled assets
-        globPatterns: ["**/*.{html,js,css,ico,svg,woff,woff2,webp,png,jpg}"],
-        // SPA fallback: serve index.html for all navigation requests
-        navigateFallback: "index.html",
-        navigateFallbackDenylist: [
-          // Don't intercept API calls or Supabase requests
-          /^\/api\//,
-          /\.supabase\.co/,
-        ],
-        // Never auto-activate a new service worker: taking control mid-session
-        // triggers a page reload that wipes in-progress work (e.g. the trait
-        // generator wizard). The update is applied only when the user accepts
-        // the prompt (registerType: "prompt").
-        skipWaiting: false,
-        clientsClaim: false,
-        runtimeCaching: [
-          {
-            urlPattern: /\.(?:js|css)$/,
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "app-assets-cache",
-              expiration: {
-                maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 24, // 1 day
-              },
-              networkTimeoutSeconds: 3,
-            },
-          },
-          {
-            urlPattern: /\.html$/,
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "html-cache",
-              expiration: {
-                maxEntries: 10,
-                maxAgeSeconds: 60 * 60, // 1 hour
-              },
-              networkTimeoutSeconds: 3,
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "google-fonts-cache",
-              expiration: {
-                maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 365,
-              },
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "gstatic-fonts-cache",
-              expiration: {
-                maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 365,
-              },
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-            },
-          },
-          {
-            urlPattern: /\.(?:png|jpg|jpeg|svg|gif|webp)$/,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "images-cache",
-              expiration: {
-                maxEntries: 100,
-                maxAgeSeconds: 60 * 60 * 24 * 30,
-              },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "api-cache",
-              expiration: {
-                maxEntries: 50,
-                maxAgeSeconds: 60 * 5,
-              },
-              networkTimeoutSeconds: 10,
-            },
-          },
-        ],
-      },
-    }),
+
   ].filter(Boolean),
   optimizeDeps: {
     include: [
@@ -169,6 +46,8 @@ export default defineConfig(({ mode, command }) => {
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // Resolve the browser package directly; preview externalizes Node built-ins.
+      buffer: path.resolve(__dirname, "node_modules/buffer"),
       // Polyfill Node.js core modules as required by Irys SDK documentation
       crypto: "crypto-browserify",
       stream: "stream-browserify",

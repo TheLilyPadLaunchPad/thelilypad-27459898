@@ -55,7 +55,7 @@ import {
 import { toast } from "sonner";
 import { MerkleTree } from "merkletreejs";
 import { keccak_256 } from "js-sha3";
-import { Buffer } from "buffer";
+import { Buffer } from "@/lib/browserBuffer";
 import { PublicKey } from "@solana/web3.js";
 
 interface AllowlistEntry {
