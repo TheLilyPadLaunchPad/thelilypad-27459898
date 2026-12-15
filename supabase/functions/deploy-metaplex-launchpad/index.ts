@@ -17,6 +17,9 @@
  */
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { checkDeployPayment, SOLANA_SIGNATURE } from "../_shared/deployPayment.ts";
+import {
+  ConfirmationPendingError, sendUmiAndConfirm, signatureOutcome, TransactionExpiredError, TransactionFailedError,
+} from "../_shared/confirmSignature.ts";
 import { createUmi } from "npm:@metaplex-foundation/umi-bundle-defaults@0.9.2";
 import {
   keypairIdentity,
@@ -304,11 +307,25 @@ Deno.serve(async (req) => {
       } catch (_) {
         rpcReachable = false;
       }
+      // A fee this creator already paid for this collection whose launch never
+      // finished is reused, even if their device forgot it.
+      let pendingPayment: string | null = null;
+      if (typeof payload.collectionId === "string" && /^[0-9a-f-]{36}$/i.test(payload.collectionId)) {
+        const ledger = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+        const { data: held } = await ledger.from("deploy_payments")
+          .select("payment_signature")
+          .eq("collection_id", payload.collectionId).eq("user_id", user.id)
+          .eq("network", network).eq("status", "claimed")
+          .not("deploy_result", "is", null)
+          .order("created_at", { ascending: false }).limit(1).maybeSingle();
+        pendingPayment = held?.payment_signature ?? null;
+      }
       return ok({
         preflight: true,
         network,
         keyAvailable: keyAvailable && !!payTo,
         payTo,
+        pendingPayment,
         rpcReachable,
         rpcProvider: Deno.env.get("HELIUS_API_KEY") ? "helius" : "public",
       });
@@ -440,10 +457,56 @@ Deno.serve(async (req) => {
     }
     let paidLamports = 0;
     try {
-      const [{ data: used }, { data: refunded }] = await Promise.all([
-        supabaseServiceRole.from("deploy_payments").select("payment_signature").eq("payment_signature", paymentSig).maybeSingle(),
+      const [{ data: usedRow }, { data: refunded }] = await Promise.all([
+        supabaseServiceRole.from("deploy_payments").select("payment_signature,status,collection_id,user_id,deploy_result").eq("payment_signature", paymentSig).maybeSingle(),
         supabaseServiceRole.from("deploy_refunds").select("payment_signature").eq("payment_signature", paymentSig).maybeSingle(),
       ]);
+      let used = usedRow;
+      // A launch already sent for this fee: ask Solana what became of it
+      // instead of charging or deploying a second time.
+      const earlier = used?.deploy_result as any;
+      if (used && !refunded && used.status === "claimed" && used.collection_id === collectionId &&
+        used.user_id === user.id && typeof earlier?.signature === "string" && earlier?.collectionAddress) {
+        const outcome = await signatureOutcome(rpcUrl, earlier.signature, earlier.lastValidBlockHeight);
+        console.log(`[resume] ${earlier.signature} outcome=${outcome}`);
+        if (outcome === "pending") {
+          return paymentUnconfirmed(
+            "Your launch was sent and Solana is still confirming it. Wait a moment and try again — you will not be charged twice.",
+          );
+        }
+        if (outcome === "confirmed") {
+          await supabaseServiceRole.from("deploy_payments").update({ status: "consumed" }).eq("payment_signature", paymentSig);
+          await supabaseServiceRole.from("collections").update({
+            contract_address: earlier.collectionAddress,
+            status: "live",
+            candy_machine_address: earlier.candyMachineAddress || null,
+            candy_guard_address: earlier.candyGuardAddress || null,
+            collection_mint_address: earlier.collectionAddress,
+            items_loaded: 0,
+            last_deploy_error: null,
+          }).eq("id", collectionId);
+          const needsItems = !!earlier.candyMachineAddress && !earlier.hiddenSettings;
+          return ok({
+            collectionAddress: earlier.collectionAddress,
+            candyMachineAddress: earlier.candyMachineAddress || null,
+            candyGuardAddress: earlier.candyGuardAddress || null,
+            signature: earlier.signature,
+            itemsLoaded: 0,
+            itemsAvailable: itemsAvailable || 0,
+            hiddenSettings: !!earlier.hiddenSettings,
+            itemsHashHex: earlier.itemsHashHex || null,
+            manifestRoot: manifestRoot || null,
+            partial: needsItems || (itemsAvailable && 0 < itemsAvailable),
+            insertError: needsItems ? "The launch finished after a timeout; its items still need loading." : null,
+            network: effectiveNetwork,
+            collectionType: collectionType || null,
+            resumed: true,
+          });
+        }
+        // Failed or expired: nothing was created, so the fee is free to fund a fresh attempt.
+        await supabaseServiceRole.from("deploy_payments").delete().eq("payment_signature", paymentSig).eq("status", "claimed");
+        used = null;
+      }
       if (used) throw new Error("This deploy fee payment has already been used");
       if (refunded) throw new Error("This deploy fee payment has been refunded");
       const paymentTx = await findTransaction([rpcUrl], paymentSig);
@@ -796,15 +859,39 @@ Deno.serve(async (req) => {
     console.log(`[deploy] phase=send · combined tx (collection + candy machine + guard + wrap)`);
     // Once broadcast the treasury may have spent rent, so the payment stays used
     // unless the network clearly rejected the transaction before it was sent.
-    onChainCreated = true;
     let signature: Uint8Array;
     try {
-      ({ signature } = await builder.sendAndConfirm(umi, {
-        send: { skipPreflight: false },
-        confirm: { commitment: "confirmed" },
+      ({ signature } = await sendUmiAndConfirm(umi, builder, rpcUrl, {
+        skipPreflight: false,
+        // What was sent is written down first, so a timeout can be picked up later.
+        beforeBroadcast: async (sent) => {
+          const { error: noteError } = await supabaseServiceRole.from("deploy_payments").update({
+            deploy_result: {
+              signature: sent.signature,
+              lastValidBlockHeight: sent.lastValidBlockHeight,
+              collectionAddress: String(collectionSigner.publicKey),
+              candyMachineAddress: candyMachineAddress || null,
+              candyGuardAddress: candyGuardAddress || null,
+              hiddenSettings: usingHidden,
+              itemsHashHex,
+            },
+          }).eq("payment_signature", paymentSig);
+          if (noteError) throw new Error("Could not record the launch before sending it");
+          onChainCreated = true;
+        },
       }));
     } catch (sendError) {
-      if (/simulation failed|blockhash not found/i.test((sendError as Error)?.message || "")) onChainCreated = false;
+      // Rejected, failed or expired: nothing was created, the payment is released.
+      if (
+        sendError instanceof TransactionFailedError || sendError instanceof TransactionExpiredError ||
+        /simulation failed|blockhash not found/i.test((sendError as Error)?.message || "")
+      ) onChainCreated = false;
+      if (sendError instanceof ConfirmationPendingError) {
+        console.error(JSON.stringify({ level: "error", phase, error: sendError.message, signature: sendError.signature }));
+        return paymentUnconfirmed(
+          "Your launch was sent and Solana is still confirming it. Wait a moment and try again — you will not be charged twice.",
+        );
+      }
       throw sendError;
     }
     await supabaseServiceRole.from("deploy_payments").update({ status: "consumed" }).eq("payment_signature", paymentSig);
@@ -839,7 +926,7 @@ Deno.serve(async (req) => {
               break;
             }
           }
-          await aclBuilder.sendAndConfirm(umi, { send: { skipPreflight: false }, confirm: { commitment: "confirmed" } });
+          await sendUmiAndConfirm(umi, aclBuilder, rpcUrl, { skipPreflight: false });
           itemsLoaded = i + batch.length;
           // 250ms jitter between batches to avoid mainnet RPC rate-limit.
           if (i + BATCH < validated.length) {
@@ -895,6 +982,7 @@ Deno.serve(async (req) => {
       candy_guard_address: candyGuardAddress || null,
       collection_mint_address: collectionSigner.publicKey,
       items_loaded: itemsLoaded,
+      last_deploy_error: null,
       ...(phasesForUi && phasesForUi.length > 0 ? { phases: phasesForUi } : {}),
     }).eq("id", collectionId);
 

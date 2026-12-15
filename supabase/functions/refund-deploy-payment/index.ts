@@ -22,8 +22,8 @@ import {
   Transaction,
   SystemProgram,
   TransactionInstruction,
-  sendAndConfirmTransaction,
 } from "npm:@solana/web3.js@1.95.3";
+import { sendWeb3AndConfirm, TransactionExpiredError, TransactionFailedError } from "../_shared/confirmSignature.ts";
 import bs58 from "npm:bs58@6.0.0";
 import {
   findTransaction,
@@ -232,14 +232,14 @@ Deno.serve(async (req) => {
 
     let refundSignature: string;
     try {
-      refundSignature = await sendAndConfirmTransaction(connection, refundTx, [treasuryKeypair], {
-        commitment: "confirmed",
-        skipPreflight: false,
-      });
+      refundSignature = await sendWeb3AndConfirm(connection, refundTx, [treasuryKeypair], rpcUrl);
     } catch (sendError) {
       // Released only when the transfer was rejected before reaching the network;
       // an uncertain outcome keeps the reservation so it cannot be paid twice.
-      if (/simulation failed|insufficient/i.test((sendError as Error)?.message || "")) await releaseReservation();
+      if (
+        sendError instanceof TransactionFailedError || sendError instanceof TransactionExpiredError ||
+        /simulation failed|insufficient/i.test((sendError as Error)?.message || "")
+      ) await releaseReservation();
       throw sendError;
     }
 

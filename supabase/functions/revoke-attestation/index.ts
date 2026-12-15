@@ -6,6 +6,8 @@
  * `user_profiles` and flips `is_verified` to false.
  */
 
+import { sendWeb3AndConfirm } from '../_shared/confirmSignature.ts';
+import { solanaRpcHeaders } from '../_shared/solanaRpc.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import {
@@ -14,7 +16,6 @@ import {
     PublicKey,
     Transaction,
     TransactionInstruction,
-    sendAndConfirmTransaction,
 } from 'npm:@solana/web3.js@1.95.3';
 import bs58 from 'npm:bs58@5.0.0';
 
@@ -74,7 +75,7 @@ Deno.serve(async (req) => {
                 ? `https://mainnet.helius-rpc.com/?api-key=${HELIUS_API_KEY}`
                 : `https://devnet.helius-rpc.com/?api-key=${HELIUS_API_KEY}`;
 
-        const connection = new Connection(rpcUrl, 'confirmed');
+        const connection = new Connection(rpcUrl, { commitment: 'confirmed', httpHeaders: solanaRpcHeaders(rpcUrl) });
         const issuer = loadIssuer();
 
         const memo = `TheLilyPad:v1:attest:revoke:wallet=${profile.wallet_address},prev=${
@@ -89,9 +90,7 @@ Deno.serve(async (req) => {
         const tx = new Transaction().add(ix);
         tx.feePayer = issuer.publicKey;
         tx.recentBlockhash = (await connection.getLatestBlockhash()).blockhash;
-        const signature = await sendAndConfirmTransaction(connection, tx, [issuer], {
-            commitment: 'confirmed',
-        });
+        const signature = await sendWeb3AndConfirm(connection, tx, [issuer], rpcUrl);
 
         await admin
             .from('user_profiles')

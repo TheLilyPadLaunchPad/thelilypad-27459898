@@ -204,6 +204,13 @@
       "when": 1797321091604,
       "tag": "0028_reward_payouts",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797323381709,
+      "tag": "0029_deploy_payment_progress",
+      "breakpoints": true
     }
   ]
 }

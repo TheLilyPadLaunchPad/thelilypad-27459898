@@ -1087,6 +1087,7 @@ export type Database = {
         Row: {
           collection_id: string | null
           created_at: string
+          deploy_result: Json | null
           lamports: number
           network: string
           payment_signature: string
@@ -1097,6 +1098,7 @@ export type Database = {
         Insert: {
           collection_id?: string | null
           created_at?: string
+          deploy_result?: Json | null
           lamports: number
           network: string
           payment_signature: string
@@ -1106,6 +1108,7 @@ export type Database = {
         Update: {
           collection_id?: string | null
           created_at?: string
+          deploy_result?: Json | null
           lamports?: number
           network?: string
           payment_signature?: string

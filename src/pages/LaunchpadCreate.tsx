@@ -458,6 +458,8 @@ export default function LaunchpadCreate() {
                 let deployPaymentSignature: string | undefined;
                 {
                     let deployFeeRecipient = '';
+                    // A fee the launch service still holds for this collection (launch sent, not finished).
+                    let heldDeployPayment = '';
                     // Preflight: verify the backend is configured for the
                     // requested network BEFORE the artist's wallet is asked
                     // to sign anything. Prevents "SOL gone, no NFT" on
@@ -468,6 +470,7 @@ export default function LaunchpadCreate() {
                             body: {
                                 preflight: true,
                                 network: (network as any) === 'mainnet' ? 'mainnet' : 'devnet',
+                                collectionId,
                             },
                         });
                         const pfData: any = pf?.data;
@@ -485,6 +488,7 @@ export default function LaunchpadCreate() {
                             throw new Error('The launch service did not say where to send the deploy fee. No SOL was charged — try again in a moment.');
                         }
                         deployFeeRecipient = pfData.payTo;
+                        if (typeof pfData?.pendingPayment === 'string') heldDeployPayment = pfData.pendingPayment;
                     } catch (preErr: any) {
                         const msg = preErr?.message || String(preErr);
                         toast.error(msg);
@@ -494,7 +498,7 @@ export default function LaunchpadCreate() {
                     const payNetwork = (network as any) === 'mainnet' ? 'mainnet' : 'devnet';
                     const { loadPendingDeployPayment, savePendingDeployPayment } = await import('@/lib/launchpad/pendingDeployPayment');
                     // A fee already sent for this collection that the server never ruled on is reused.
-                    const savedPayment = loadPendingDeployPayment(collectionId, payNetwork);
+                    const savedPayment = heldDeployPayment || loadPendingDeployPayment(collectionId, payNetwork);
                     if (savedPayment) {
                         deployPaymentSignature = savedPayment;
                         setDeployCheckoutProgress({ label: "Using your earlier deploy fee — no new charge", completed: 1, total: 3 });

@@ -17,6 +17,8 @@
  * return the already-delivered result instead of minting twice.
  */
 import { getCallerWallets } from "../_shared/callerWallets.ts";
+import { sendUmiAndConfirm } from "../_shared/confirmSignature.ts";
+import { solanaRpcHeaders } from "../_shared/solanaRpc.ts";
 import { packPurchaseAccess, type PackPurchase } from "../_shared/packPurchaseAccess.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { createUmi } from "npm:@metaplex-foundation/umi-bundle-defaults@1.4.1";
@@ -78,7 +80,7 @@ function loadPlatformSigner(umi: any) {
 }
 
 function makeUmi() {
-  const umi = createUmi(rpcUrl()).use(mplCore()).use(mplBubblegum()).use(mplToolbox());
+  const umi = createUmi(rpcUrl(), { httpHeaders: solanaRpcHeaders(rpcUrl()) }).use(mplCore()).use(mplBubblegum()).use(mplToolbox());
   const kp = loadPlatformSigner(umi);
   umi.use(keypairIdentity(kp));
   return umi;
@@ -93,7 +95,7 @@ async function verifyPayment(
 ) {
   const res = await fetch(rpcUrl(), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...solanaRpcHeaders(rpcUrl()) },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 1,
@@ -177,14 +179,13 @@ Deno.serve(async (req) => {
       const authority = umi.identity.publicKey.toString();
 
       const collectionSigner = generateSigner(umi);
-      await createCollection(umi, {
+      await sendUmiAndConfirm(umi, createCollection(umi, {
         collection: collectionSigner,
         name: pack.name,
         uri: metadataUri,
         plugins: [{ type: "BubblegumV2" }],
       })
-        .add(setComputeUnitPrice(umi, { microLamports: 100_000 }))
-        .sendAndConfirm(umi, { confirm: { commitment: "confirmed" } });
+        .add(setComputeUnitPrice(umi, { microLamports: 100_000 })), rpcUrl());
 
       const merkleTree = generateSigner(umi);
       const treeBuilder = await createTreeV2(umi, {
@@ -193,9 +194,7 @@ Deno.serve(async (req) => {
         maxBufferSize: 64,
         canopyDepth: 8,
       });
-      await setComputeUnitPrice(umi, { microLamports: 100_000 })
-        .add(treeBuilder)
-        .sendAndConfirm(umi, { confirm: { commitment: "confirmed" } });
+      await sendUmiAndConfirm(umi, setComputeUnitPrice(umi, { microLamports: 100_000 }).add(treeBuilder), rpcUrl());
 
       await admin
         .from("shop_items")
@@ -336,7 +335,7 @@ Deno.serve(async (req) => {
 
     for (const item of mintable) {
       try {
-        const res = await mintV2(umi, {
+        const res = await sendUmiAndConfirm(umi, mintV2(umi, {
           collectionAuthority: umi.identity,
           leafOwner,
           merkleTree: tree,
@@ -350,8 +349,7 @@ Deno.serve(async (req) => {
             creators: [],
           },
         })
-          .add(setComputeUnitPrice(umi, { microLamports: 50_000 }))
-          .sendAndConfirm(umi, { confirm: { commitment: "confirmed" } });
+          .add(setComputeUnitPrice(umi, { microLamports: 50_000 })), rpcUrl());
 
         results.push({
           success: true,

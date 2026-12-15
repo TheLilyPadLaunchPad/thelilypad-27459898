@@ -22,6 +22,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
 import { base64ToBytes, readSignedTransaction } from "../_shared/signedTransaction.ts";
 import { relaySignedTransaction } from "../_shared/relayTransaction.ts";
+import { sendUmiAndConfirm } from "../_shared/confirmSignature.ts";
 import { marketplaceRpcHeaders } from "./rpcHeaders.ts";
 import { blockedPayout, blockedPayoutMessage, FROZEN_MESSAGE, isFrozenAsset } from "./preflight.ts";
 import { assertNetworkAccess, deliveryFundingError, listingNetwork, solanaRpcUrl, soldStatus, type ListingNetwork } from "../_shared/marketplaceNetwork.ts";
@@ -306,12 +307,12 @@ Deno.serve(async (req) => {
       }
 
       try {
-        const res = await transferV1(umi, {
+        const res = await sendUmiAndConfirm(umi, transferV1(umi, {
           asset: publicKey(q.assetId),
           newOwner: publicKey(buyer),
           ...(q.collectionAddr ? { collection: publicKey(q.collectionAddr) } : {}),
-        }).sendAndConfirm(umi);
-        const deliveryTx = bs58.encode(res.signature);
+        }), rpcUrl(network));
+        const deliveryTx = res.signatureText;
         await admin.from("nft_listings").update({ status: soldStatus(network), sold_at: new Date().toISOString(), delivery_tx: deliveryTx, tx_hash: signature, delivery_error: null }).eq("id", listingId);
         await admin.from("minted_nfts").update({ owner_address: buyer, owner_id: user.id }).eq("id", q.listing.nft_id);
         return json({ ok: true, deliveryTx });
