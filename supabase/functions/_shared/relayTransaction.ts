@@ -4,7 +4,7 @@
  * public Mainnet nodes refuse browser requests, so a flow that only worked on
  * Devnet would break on Mainnet.
  */
-import { marketplaceRpcHeaders } from "./rpcHeaders.ts";
+import { solanaRpcHeaders as marketplaceRpcHeaders } from "./solanaRpc.ts";
 
 export class RelayError extends Error {
   status: number;

@@ -76,4 +76,5 @@
 - [x] Launch payment check: shared Solana lookup with provider headers and a public fallback for deploy and refund; readiness check stops creators before paying; an unconfirmed fee is reused on retry. Live lookups answered on Devnet and Mainnet.
 - [ ] Verify a full paid Devnet launch end to end: needs the admin wallet to approve the fee.
 - [x] SOL-only: removed the Lily token launch panel and token swaps; reward pool shown and held in SOL.
-- [ ] SOL reward payouts: waiting on the owner's choice of payout rule (hold, pay top traders, or buy back NFTs).
+- [x] SOL reward payouts: top ten traders of the last 30 days share each payout by trading volume (owner's choice); an admin saves a round and approves it from the reward pool wallet (owner confirmed) on the Buyback admin page; paid only after on-chain check. Nine rule tests pass.
+- [ ] Verify a real payout round end to end: needs verified trades on the leaderboard and the admin wallet's approval (Devnet first).

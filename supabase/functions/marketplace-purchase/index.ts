@@ -20,8 +20,8 @@ import { mplCore, fetchAsset, transferV1 } from "npm:@metaplex-foundation/mpl-co
 import bs58 from "npm:bs58@6.0.0";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
-import { base64ToBytes, readSignedTransaction } from "./txAccounts.ts";
-import { relaySignedTransaction } from "./relay.ts";
+import { base64ToBytes, readSignedTransaction } from "../_shared/signedTransaction.ts";
+import { relaySignedTransaction } from "../_shared/relayTransaction.ts";
 import { marketplaceRpcHeaders } from "./rpcHeaders.ts";
 import { blockedPayout, blockedPayoutMessage, FROZEN_MESSAGE, isFrozenAsset } from "./preflight.ts";
 import { assertNetworkAccess, deliveryFundingError, listingNetwork, solanaRpcUrl, soldStatus, type ListingNetwork } from "../_shared/marketplaceNetwork.ts";

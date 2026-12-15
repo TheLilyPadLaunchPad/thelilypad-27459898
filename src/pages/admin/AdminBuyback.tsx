@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useSEO } from "@/hooks/useSEO";
 import { toast } from "sonner";
 import { Loader2, Play, AlertTriangle } from "lucide-react";
+import { RewardPayoutsCard } from "@/components/admin/RewardPayoutsCard";
 
 interface BuybackProgram {
   id: string;
@@ -115,16 +116,18 @@ export default function AdminBuyback() {
         <header>
           <h1 className="text-3xl font-bold">Buyback Admin</h1>
           <p className="text-muted-foreground">
-            Configure programs, manually trigger buybacks, and monitor the scheduler.
+            Pay the leaderboard's top traders in SOL and manage the reward pool.
           </p>
         </header>
+
+        <RewardPayoutsCard />
 
         <Card>
           <CardHeader>
             <CardTitle>Programs</CardTitle>
             <CardDescription>
-              SOL-only: nothing is swapped into a token. Queued amounts stay in the pool as SOL
-              and wait until a payout rule is chosen.
+              SOL-only: nothing is swapped into a token. Amounts set aside stay in the pool as SOL
+              until you approve a top trader payout above.
             </CardDescription>
           </CardHeader>
           <CardContent>

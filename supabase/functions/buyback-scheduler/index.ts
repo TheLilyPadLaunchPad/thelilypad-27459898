@@ -1,9 +1,9 @@
 // Reward pool scheduler — cron-invoked worker
 //
 // The platform is SOL-only: the pool is held and paid in native SOL and is
-// never swapped into another token. Queued amounts therefore stay queued, and
-// the SOL stays in the pool, until the owner chooses a payout rule. This worker
-// moves no funds.
+// never swapped into another token. Payouts go to the leaderboard's top traders
+// through `reward-payouts`, where an admin signs each one from their own wallet.
+// This worker only reports what is queued and never moves funds.
 //
 // Auth: callable with the cron secret only, so external traffic can't trigger it.
 

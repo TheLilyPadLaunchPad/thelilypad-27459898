@@ -2,8 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, SystemProgram, Transaction } from "@solana/web3.js";
 import bs58 from "bs58";
-import { base64ToBytes, readSignedTransaction } from "../../supabase/functions/marketplace-purchase/txAccounts";
-import { rejectionMessage } from "../../supabase/functions/marketplace-purchase/relay";
+import { base64ToBytes, readSignedTransaction } from "../../supabase/functions/_shared/signedTransaction";
+import { rejectionMessage } from "../../supabase/functions/_shared/relayTransaction";
 
 const signedPayment = () => {
   const buyer = Keypair.generate();

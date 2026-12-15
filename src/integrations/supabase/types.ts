@@ -2991,6 +2991,94 @@ export type Database = {
         }
         Relationships: []
       }
+      reward_payout_batches: {
+        Row: {
+          approved_by: string | null
+          created_at: string
+          created_by: string
+          id: string
+          network: string
+          paid_at: string | null
+          payer_wallet: string | null
+          period_end: string
+          period_start: string
+          status: string
+          submitted_at: string | null
+          total_lamports: number
+          tx_signature: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          approved_by?: string | null
+          created_at?: string
+          created_by: string
+          id?: string
+          network: string
+          paid_at?: string | null
+          payer_wallet?: string | null
+          period_end: string
+          period_start: string
+          status?: string
+          submitted_at?: string | null
+          total_lamports: number
+          tx_signature?: string | null
+        }
+        Update: {
+          approved_by?: string | null
+          created_at?: string
+          created_by?: string
+          id?: string
+          network?: string
+          paid_at?: string | null
+          payer_wallet?: string | null
+          period_end?: string
+          period_start?: string
+          status?: string
+          submitted_at?: string | null
+          total_lamports?: number
+          tx_signature?: string | null
+        }
+        Relationships: []
+      }
+      reward_payout_items: {
+        Row: {
+          batch_id: string
+          id: string
+          lamports: number
+          rank: number
+          user_id: string
+          wallet_address: string
+          weighted_volume: number
+        }
+        ComputedFields: never
+        Insert: {
+          batch_id: string
+          id?: string
+          lamports: number
+          rank: number
+          user_id: string
+          wallet_address: string
+          weighted_volume?: number
+        }
+        Update: {
+          batch_id?: string
+          id?: string
+          lamports?: number
+          rank?: number
+          user_id?: string
+          wallet_address?: string
+          weighted_volume?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reward_payout_items_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "reward_payout_batches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       shop_bundle_items: {
         Row: {
           bundle_id: string
@@ -4341,6 +4429,16 @@ export type Database = {
         Args: { p_event_id: string; p_tokens_bought: number; p_tx_hash: string }
         Returns: undefined
       }
+      create_reward_payout_batch: {
+        Args: {
+          p_created_by: string
+          p_items: Json
+          p_network: string
+          p_period_end: string
+          p_period_start: string
+        }
+        Returns: string
+      }
       current_profile_id: { Args: Record<PropertyKey, never>; Returns: string }
       fail_buyback_event: {
         Args: { p_error: string; p_event_id: string }
@@ -4550,6 +4648,19 @@ export type Database = {
         Returns: string
       }
       resolve_referral_code: { Args: { p_code: string }; Returns: string }
+      reward_leaderboard: {
+        Args: { p_limit: number; p_since: string }
+        Returns: {
+          trades: number
+          user_id: string
+          wallet_address: string
+          weighted_volume: number
+        }[]
+      }
+      settle_reward_payout_batch: {
+        Args: { p_batch_id: string }
+        Returns: boolean
+      }
       wallet_owns_profile: {
         Args: { profile_uuid: string; wallet_addr: string }
         Returns: boolean

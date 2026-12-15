@@ -15,9 +15,12 @@ export const RewardPoolPanel = ({ chain = 'solana' }: RewardPoolPanelProps) => {
     const { data: poolData } = useQuery({
         queryKey: ['buyback-pool-panel', chain],
         queryFn: async () => {
+            // One pool record, in SOL; the table has no per-chain rows.
+            if (chain !== 'solana') return null;
             const { data } = await (supabase.from('buyback_pool') as any)
                 .select('*')
-                .eq('chain', chain)
+                .order('updated_at')
+                .limit(1)
                 .maybeSingle();
             return data as { pool_balance: number; accumulated_volume: number; buyback_threshold: number } | null;
         },
@@ -76,7 +79,7 @@ export const RewardPoolPanel = ({ chain = 'solana' }: RewardPoolPanelProps) => {
                         <Wallet className="w-5 h-5 text-primary mb-2" />
                         <h4 className="font-semibold text-sm mb-1">Straight to your wallet</h4>
                         <p className="text-xs text-muted-foreground">
-                            Creator earnings and trader rewards are sent in {currency}. Nothing to swap, claim or sell first.
+                            The top ten traders of each 30-day leaderboard share the payout by how much they traded, sent in {currency} once an admin approves it.
                         </p>
                     </div>
                     <div className="p-4 rounded-xl bg-background border border-border/50">
