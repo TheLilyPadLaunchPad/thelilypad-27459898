@@ -1,4 +1,5 @@
 - [x] Retest Devnet upload funding: wallet balance is checked before the wallet prompt, declined requests and Testnet are explained, test uploads return working links; 11 tests plus a live Devnet run with an empty throwaway wallet.
+- [x] Retest Solana Testnet upload funding with a throwaway wallet: paid uploads stop with the Devnet guidance before message or transaction signing, and a free 1 KiB upload signed once and returned a working storage link. The Testnet RPC faucet is closed, so no funded payment was attempted.
 - [ ] Verify a paid Devnet upload end to end: the Devnet faucet is closed to scripts; needs a wallet holding Devnet SOL and a real approval.
 
 # Task Roadmap
