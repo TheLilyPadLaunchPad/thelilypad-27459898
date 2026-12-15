@@ -26,9 +26,11 @@
 import Arweave from "arweave";
 import { WebUploader } from "@irys/web-upload";
 import { WebSolana } from "@irys/web-upload-solana";
+import { Connection, PublicKey } from "@solana/web3.js";
 import { getRpcUrl, type NetworkType } from "@/config/solana";
 import { createIrysSolanaWallet, getArweaveSolanaProvider, type SolanaUploadProvider } from './solanaWalletAdapter';
 import { resolveUploadRpc } from './uploadRpc';
+import { describeUploadError, fundingShortfall, insufficientSolError, unsupportedNetworkError } from './uploadErrors';
 
 // ───────────────────────────── Configuration ─────────────────────────────
 
@@ -113,20 +115,26 @@ const IRYS_NODE = "https://node1.irys.xyz";
 let cachedUploader: any = null;
 let cachedFor: string | null = null;
 let cachedProvider: SolanaUploadProvider | undefined;
+let cachedRpcUrl: string | null = null;
+
+/** Network the upload is paid on, as chosen in the wallet settings. */
+function getUploadNetwork(): NetworkType {
+  if (typeof window !== "undefined") {
+    const saved = localStorage.getItem("solanaNetwork");
+    if (saved === "devnet" || saved === "testnet" || saved === "mainnet") return saved as NetworkType;
+  }
+  return "mainnet";
+}
+
+/** Test-network files are served by the storage service's own gateway, not arweave.net. */
+const TEST_UPLOAD_GATEWAY = "https://gateway.irys.xyz";
 
 async function getIrysUploader(explicit?: SolanaUploadProvider) {
   const provider = getSolanaProvider(explicit);
   const wallet = await createIrysSolanaWallet(provider);
   const pk = wallet.publicKey.toString();
 
-  // Resolve network from localStorage (set by WalletProvider).
-  let network: NetworkType = "mainnet";
-  if (typeof window !== "undefined") {
-    const saved = localStorage.getItem("solanaNetwork");
-    if (saved === "devnet" || saved === "testnet" || saved === "mainnet") {
-      network = saved as NetworkType;
-    }
-  }
+  const network = getUploadNetwork();
 
   // Cache key includes network so toggling devnet/mainnet rebuilds the uploader.
   const cacheKey = `${pk}:${network}`;
@@ -153,6 +161,7 @@ async function getIrysUploader(explicit?: SolanaUploadProvider) {
   cachedUploader = uploader;
   cachedFor = cacheKey;
   cachedProvider = provider;
+  cachedRpcUrl = rpcUrl;
   return uploader;
 }
 
@@ -164,6 +173,23 @@ async function ensureFundedFor(bytes: number, provider?: SolanaUploadProvider) {
   const balance = await uploader.getLoadedBalance();
   if (balance.lt(price)) {
     const needed = price.minus(balance).multipliedBy(1.1).integerValue();
+    const network = getUploadNetwork();
+    // The test storage service only credits Devnet payments.
+    if (network === "testnet") throw unsupportedNetworkError();
+    // Check the wallet before prompting: an underfunded payment is otherwise
+    // signed, dropped by Solana and reported only after a long wait.
+    let walletLamports: bigint | null = null;
+    try {
+      const lamports = await new Connection(cachedRpcUrl!, "confirmed").getBalance(new PublicKey(cachedFor!.split(":")[0]));
+      walletLamports = BigInt(lamports);
+    } catch (e) {
+      // An unreadable balance is unknown, not zero — let the wallet decide.
+      console.warn("[Arweave] wallet balance check unavailable:", (e as Error)?.message || e);
+    }
+    if (walletLamports !== null) {
+      const required = fundingShortfall(walletLamports, BigInt(needed.toFixed(0)));
+      if (required !== null) throw insufficientSolError(network, walletLamports, required);
+    }
     await uploader.fund(needed);
   }
   return uploader;
@@ -229,14 +255,20 @@ export async function uploadBytes(
   data: Uint8Array,
   opts: { contentType?: string; tags?: ArweaveTag[]; solanaProvider?: SolanaUploadProvider } = {}
 ): Promise<ArweaveUploadResult> {
-  const uploader = await ensureFundedFor(data.byteLength, opts.solanaProvider);
-  const tags = buildTags(opts.contentType, opts.tags ?? []);
-  // Irys SDK accepts Buffer; in browser, Uint8Array works via the bundled polyfill.
-  const buf = Buffer.from(data);
-  const res = await uploader.upload(buf, { tags });
+  const network = getUploadNetwork();
+  let res: { id: string };
+  try {
+    const uploader = await ensureFundedFor(data.byteLength, opts.solanaProvider);
+    const tags = buildTags(opts.contentType, opts.tags ?? []);
+    // Irys SDK accepts Buffer; in browser, Uint8Array works via the bundled polyfill.
+    const buf = Buffer.from(data);
+    res = await uploader.upload(buf, { tags });
+  } catch (e) {
+    throw describeUploadError(e, network);
+  }
   return {
     id: res.id,
-    url: getArweaveUrl(res.id),
+    url: network === "mainnet" ? getArweaveUrl(res.id) : `${TEST_UPLOAD_GATEWAY}/${res.id}`,
     type: "BUNDLED",
     bytes: data.byteLength,
   };

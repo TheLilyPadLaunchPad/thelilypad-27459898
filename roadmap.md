@@ -1,3 +1,6 @@
+- [x] Retest Devnet upload funding: wallet balance is checked before the wallet prompt, declined requests and Testnet are explained, test uploads return working links; 11 tests plus a live Devnet run with an empty throwaway wallet.
+- [ ] Verify a paid Devnet upload end to end: the Devnet faucet is closed to scripts; needs a wallet holding Devnet SOL and a real approval.
+
 # Task Roadmap
 
 - [x] Fix Project monitoring balance gating: unavailable SOL balances no longer become zero in collection mints, bundle buys, limited mints or wallet sends; protected lookup unchanged. Three logic tests and browser mint-card checks pass. Full signed purchases still require wallet approval.

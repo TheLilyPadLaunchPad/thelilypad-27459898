@@ -33,6 +33,7 @@ import {
   type ArweaveTag,
   type ArweaveUploadResult,
 } from "@/integrations/arweave/nativeClient";
+import { isRetryableUploadError } from "@/integrations/arweave/uploadErrors";
 import { generateThumbnails, type ProcessedImage } from "@/lib/thumbnailGenerator";
 
 // Re-export GraphQL helper so callers that import it from client.ts (not
@@ -91,7 +92,7 @@ async function withRetry<T>(fn: () => Promise<T>, label: string, retries = MAX_R
       return await fn();
     } catch (err: any) {
       const last = attempt === retries - 1;
-      if (last) throw err;
+      if (last || !isRetryableUploadError(err)) throw err;
       const delay = 1000 * Math.pow(2, attempt);
       console.warn(`[Arweave] ${label} attempt ${attempt + 1} failed, retrying in ${delay}ms`, err?.message || err);
       await new Promise(r => setTimeout(r, delay));

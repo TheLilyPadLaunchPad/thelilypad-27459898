@@ -1,3 +1,4 @@
+import { isRetryableUploadError } from '@/integrations/arweave/uploadErrors';
 import { Umi, createGenericFileFromBrowserFile, createGenericFile } from '@metaplex-foundation/umi';
 import { generateThumbnails, type ProcessedImage } from '@/lib/thumbnailGenerator';
 
@@ -16,7 +17,7 @@ async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
             return await fn();
         } catch (err: any) {
             const isLast = attempt === MAX_RETRIES - 1;
-            if (isLast) throw err;
+            if (isLast || !isRetryableUploadError(err)) throw err;
             const delay = BASE_DELAY_MS * Math.pow(2, attempt);
             console.warn(`[Irys] ${label} attempt ${attempt + 1} failed, retrying in ${delay}ms...`, err.message);
             await new Promise(r => setTimeout(r, delay));
