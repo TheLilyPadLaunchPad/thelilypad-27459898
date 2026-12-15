@@ -1,3 +1,4 @@
+import { isKnownBalanceLow } from "@/lib/walletBalance";
 import { useState, useEffect } from "react";
 import {
   Dialog,
@@ -165,8 +166,7 @@ export const BundlePurchaseModal: React.FC<BundlePurchaseModalProps> = ({
       return;
     }
 
-    const userBalance = parseFloat(balance || "0");
-    if (userBalance < priceInSol) {
+    if (isKnownBalanceLow(balance, priceInSol)) {
       toast.error(`Insufficient balance. You need ${priceInSol.toFixed(4)} SOL`);
       return;
     }
@@ -461,11 +461,14 @@ export const BundlePurchaseModal: React.FC<BundlePurchaseModalProps> = ({
             </Button>
           )}
 
+          {isConnected && balance == null && !hasPurchased && (
+            <p className="text-xs text-muted-foreground">Balance unavailable. Your wallet will check funds when you approve payment.</p>
+          )}
           {/* Balance Info */}
           {isConnected && !hasPurchased && (
             <div className="flex items-center justify-between text-sm text-muted-foreground">
               <span>Your balance:</span>
-              <span>{parseFloat(balance || "0").toFixed(4)} SOL</span>
+              <span>{balance == null ? "—" : parseFloat(balance).toFixed(4)} SOL</span>
             </div>
           )}
         </div>

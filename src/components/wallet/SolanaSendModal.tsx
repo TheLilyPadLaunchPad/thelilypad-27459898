@@ -1,3 +1,4 @@
+import { isKnownBalanceLow } from "@/lib/walletBalance";
 import React, { useState, useEffect } from "react";
 import {
   Dialog,
@@ -62,7 +63,7 @@ export const SolanaSendModal: React.FC<SolanaSendModalProps> = ({
 
   const getSelectedTokenInfo = () => {
     if (selectedToken === "SOL") {
-      return { symbol: "SOL", balance: balance || "0", decimals: 9 };
+      return { symbol: "SOL", balance: balance, decimals: 9 };
     }
     const token = tokens.find(t => t.mint === selectedToken);
     return token ? { symbol: token.symbol || "Token", balance: token.uiAmount, decimals: token.decimals } : null;
@@ -85,7 +86,7 @@ export const SolanaSendModal: React.FC<SolanaSendModalProps> = ({
       setError("Enter a valid amount");
       return;
     }
-    if (tokenInfo && amountNum > parseFloat(tokenInfo.balance)) {
+    if (tokenInfo && isKnownBalanceLow(tokenInfo.balance, amountNum)) {
       setError("Insufficient balance");
       return;
     }
@@ -131,7 +132,7 @@ export const SolanaSendModal: React.FC<SolanaSendModalProps> = ({
             <Select value={selectedToken} onValueChange={setSelectedToken}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="SOL"><span className="flex items-center gap-2">◎ SOL ({parseFloat(balance || "0").toFixed(4)})</span></SelectItem>
+                <SelectItem value="SOL"><span className="flex items-center gap-2">◎ SOL ({balance == null ? "—" : parseFloat(balance).toFixed(4)})</span></SelectItem>
                 {tokens.map((token) => (
                   <SelectItem key={token.mint} value={token.mint}>
                     <span className="flex items-center gap-2"><Coins className="w-4 h-4" />{token.symbol || token.mint.slice(0,6)} ({token.uiAmount})</span>

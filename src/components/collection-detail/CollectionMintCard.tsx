@@ -1,3 +1,4 @@
+import { isKnownBalanceLow } from "@/lib/walletBalance";
 import React from "react";
 import {
     Zap, Info, Fuel, AlertTriangle, Shield, Wallet,
@@ -29,7 +30,7 @@ interface CollectionMintCardProps {
     isMinting: boolean;
     isWalletConnected: boolean;
     handleConnectWallet: () => void;
-    userBalance: number;
+    userBalance: number | null;
     currency: string;
     isLive: boolean;
     isWhitelisted: boolean;
@@ -65,7 +66,7 @@ export const CollectionMintCard: React.FC<CollectionMintCardProps> = ({
     const { toUSD } = useCryptoPrice(currency as any);
     const [isFunding, setIsFunding] = React.useState(false);
     const totalPrice = activePhase ? parseFloat(activePhase.price) * mintQuantity : 0;
-    const isBalanceLow = userBalance < totalPrice;
+    const isBalanceLow = isKnownBalanceLow(userBalance, totalPrice);
 
     // Determine button text and state
     const getMintButtonContent = () => {
@@ -185,7 +186,7 @@ export const CollectionMintCard: React.FC<CollectionMintCardProps> = ({
                             <div className="flex flex-col items-end">
                                 <p className="font-bold flex items-center gap-1.5">
                                     <Wallet className="w-3.5 h-3.5 text-primary" />
-                                    {userBalance?.toFixed(4) || "0.0000"} {currency}
+                                    {userBalance?.toFixed(4) ?? "—"} {currency}
                                 </p>
                                 {userBalance > 0 && (
                                     <p className="text-[10px] text-muted-foreground">
@@ -309,6 +310,9 @@ export const CollectionMintCard: React.FC<CollectionMintCardProps> = ({
                     </Button>
                 )}
 
+                {userBalance == null && isWalletConnected && (
+                    <p className="text-xs text-center text-muted-foreground">Balance unavailable. Your wallet will check funds when you approve the mint.</p>
+                )}
                 {isBalanceLow && isWalletConnected && (
                     <div className="space-y-3">
                         <p className="text-[11px] text-center text-destructive font-bold flex items-center justify-center gap-1.5 animate-bounce">

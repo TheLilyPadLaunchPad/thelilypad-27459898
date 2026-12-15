@@ -61,7 +61,7 @@ export function useCollectionDetail() {
     const isCreator = currentUserId && collection?.creator_id === currentUserId;
     const totalSupply = collection?.total_supply || 0;
     const liveSupply = collection?.minted || 0;
-    const userBalance = balance ? parseFloat(balance) : 0;
+    const userBalance = balance == null ? null : parseFloat(balance);
     const phases = useMemo(() => {
         if (!collection?.phases || !Array.isArray(collection.phases)) return [];
         return collection.phases as unknown as Phase[];

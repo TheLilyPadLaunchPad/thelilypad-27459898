@@ -1,3 +1,4 @@
+import { isKnownBalanceLow } from "@/lib/walletBalance";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -135,8 +136,7 @@ const LimitedEditionMint = () => {
     if (!tier) return;
 
     const totalCost = tier.price * mintAmount;
-    const numericBalance = parseFloat(balance || "0");
-    if (numericBalance < totalCost) {
+    if (isKnownBalanceLow(balance, totalCost)) {
       toast.error(`Insufficient balance. Need ${totalCost} SOL`);
       return;
     }

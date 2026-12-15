@@ -1,5 +1,7 @@
 # Task Roadmap
 
+- [x] Fix Project monitoring balance gating: unavailable SOL balances no longer become zero in collection mints, bundle buys, limited mints or wallet sends; protected lookup unchanged. Three logic tests and browser mint-card checks pass. Full signed purchases still require wallet approval.
+
 - [x] Compare marketplace Devnet with Mainnet: read-only chain simulations exposed frozen assets and empty payout wallets; quote prechecks added, provider origin corrected across all paths. Unit checks pass.
 - [ ] Complete a signed Devnet marketplace sale and read back buyer ownership: needs funded delivery/fee wallets, a transferable Devnet NFT and seller/buyer wallet approval. Solana Testnet lacks the executable Core program; use Devnet.
 
