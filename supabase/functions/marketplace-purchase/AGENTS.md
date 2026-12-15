@@ -1,2 +1,2 @@
-- Keep provider request headers in rpcHeaders.ts and apply them to Umi, verification, simulation and relay requests; domain-restricted RPC keys must behave identically throughout a sale.
+- Provider request headers come from `_shared/solanaRpc.ts` (re-exported by rpcHeaders.ts); apply them to Umi, verification, simulation and relay requests; domain-restricted RPC keys must behave identically throughout a sale.
 - Check frozen assets and payout minimum balances, then simulate delivery before returning a quote; failures must stop the buyer before payment.

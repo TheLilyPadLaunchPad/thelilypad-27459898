@@ -1080,6 +1080,7 @@ export const useSolanaLaunch = () => {
                 e.serverBody = body;
                 e.phase = phase;
                 e.refundable = body?.refundable === true;
+                e.paymentUnverified = body?.paymentUnverified === true;
                 e.paymentSignature = body?.paymentSignature;
                 throw e;
             }
@@ -1089,6 +1090,7 @@ export const useSolanaLaunch = () => {
                 e.serverBody = data;
                 e.phase = data.phase;
                 e.refundable = data.refundable === true;
+                e.paymentUnverified = data.paymentUnverified === true;
                 e.paymentSignature = data.paymentSignature;
                 throw e;
             }

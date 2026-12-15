@@ -16,9 +16,9 @@ export const LILY_PAD_ADVANTAGE: AdvantageMetrics = {
   creatorPayoutPct: 85,
   notes: [
     "Creator royalties enforced on-chain",
-    "5% of every secondary trade fuels $L3AP buyback",
+    "5% of every secondary trade funds the SOL reward pool",
     "Lower platform fee than Magic Eden / OpenSea",
-    "Volume booster — buybacks compound holder value",
+    "Volume booster — rewards are paid in SOL, with no token to swap",
   ],
 };
 

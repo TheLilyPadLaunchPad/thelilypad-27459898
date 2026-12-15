@@ -72,3 +72,8 @@
 - [x] Admin-only devnet/testnet: devnet/testnet network options now appear only when an admin is logged in (Reown network list gated by verified admin status; WalletProvider adopts test networks only for admins).
 - [x] ApeChain generator: stabilized iPad downloads — iOS-safe blob download helper (delayed revoke, `_blank` target) and low-memory ZIP generation (STORE + streamFiles).
 - [x] ApeChain generator: added visible ZIP progress, completion guidance, and retry/download-again controls for large iPad downloads.
+
+- [x] Launch payment check: shared Solana lookup with provider headers and a public fallback for deploy and refund; readiness check stops creators before paying; an unconfirmed fee is reused on retry. Live lookups answered on Devnet and Mainnet.
+- [ ] Verify a full paid Devnet launch end to end: needs the admin wallet to approve the fee.
+- [x] SOL-only: removed the Lily token launch panel and token swaps; reward pool shown and held in SOL.
+- [ ] SOL reward payouts: waiting on the owner's choice of payout rule (hold, pay top traders, or buy back NFTs).

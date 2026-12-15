@@ -470,6 +470,9 @@ export default function LaunchpadCreate() {
                             },
                         });
                         const pfData: any = pf?.data;
+                        if (pfData?.ok && pfData?.keyAvailable && pfData?.rpcReachable === false) {
+                            throw new Error('The launch service cannot reach Solana right now. No SOL was charged — try again in a moment.');
+                        }
                         if (!pfData?.ok || !pfData?.keyAvailable) {
                             throw new Error(
                                 pfData?.network === 'mainnet'
@@ -483,7 +486,14 @@ export default function LaunchpadCreate() {
                         throw preErr;
                     }
 
-                    try {
+                    const payNetwork = (network as any) === 'mainnet' ? 'mainnet' : 'devnet';
+                    const { loadPendingDeployPayment, savePendingDeployPayment } = await import('@/lib/launchpad/pendingDeployPayment');
+                    // A fee already sent for this collection that the server never ruled on is reused.
+                    const savedPayment = loadPendingDeployPayment(collectionId, payNetwork);
+                    if (savedPayment) {
+                        deployPaymentSignature = savedPayment;
+                        setDeployCheckoutProgress({ label: "Using your earlier deploy fee — no new charge", completed: 1, total: 3 });
+                    } else try {
                         const { estimateDeployCost, sendDeployPayment } = await import('@/lib/launchpad/deployCost');
                         const cost = estimateDeployCost({
                             itemsAvailable: assetsCount,
@@ -499,6 +509,7 @@ export default function LaunchpadCreate() {
                             senderAddress: address || undefined,
                         });
                         deployPaymentSignature = paymentRes.signature;
+                        savePendingDeployPayment(collectionId, payNetwork, paymentRes.signature);
                         console.log(`[deploy] pre-payment ${paymentRes.signature} (${cost.totalSol.toFixed(4)} SOL)`);
                     } catch (payErr: any) {
                         const msg = payErr?.message || String(payErr);
@@ -680,6 +691,10 @@ export default function LaunchpadCreate() {
                 { duration: 10000 }
             );
 
+            if (collectionId) {
+                const { clearPendingDeployPayment } = await import('@/lib/launchpad/pendingDeployPayment');
+                clearPendingDeployPayment(collectionId, (network as any) === 'mainnet' ? 'mainnet' : 'devnet');
+            }
             clearDraft();
             navigate(isOffline ? '/' : '/launchpad');
         } catch (e: any) {
@@ -687,7 +702,16 @@ export default function LaunchpadCreate() {
             setDeployCheckoutStatus('failed');
             setDeployCheckoutProcessing(false);
             const phaseLabel = e?.phase ? `[${e.phase}] ` : '';
-            toast.error(`${phaseLabel}${getErrorMessage(e) || 'On-chain deployment failed.'} Your uploads are safe — try again.`);
+            const { keepPaymentForRetry, clearPendingDeployPayment } = await import('@/lib/launchpad/pendingDeployPayment');
+            if (!keepPaymentForRetry(e) && collectionId) {
+                clearPendingDeployPayment(collectionId, (network as any) === 'mainnet' ? 'mainnet' : 'devnet');
+            }
+            toast.error(
+                e?.paymentUnverified
+                    ? String(e?.serverBody?.error || 'Could not confirm your deploy fee yet. Your payment is saved — try again and you will not be charged twice.')
+                    : `${phaseLabel}${getErrorMessage(e) || 'On-chain deployment failed.'} Your uploads are safe — try again.`,
+                { duration: 12000 },
+            );
             // If backend confirms the failure happened AFTER the creator's
             // pre-payment was verified on-chain, automatically refund the SOL.
             const sig = e?.paymentSignature;

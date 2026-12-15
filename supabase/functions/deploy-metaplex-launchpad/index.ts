@@ -45,6 +45,14 @@ import {
   setComputeUnitLimit,
 } from "npm:@metaplex-foundation/mpl-toolbox@0.9.4";
 import bs58 from "npm:bs58@6.0.0";
+import {
+  findTransaction,
+  pickSolanaRpc,
+  RpcUnavailableError,
+  solanaRpcCall,
+  solanaRpcEndpoints,
+  solanaRpcHeaders,
+} from "../_shared/solanaRpc.ts";
 
 // ─── CORS / response helpers ────────────────────────────────────────────────
 const corsHeaders = {
@@ -80,24 +88,15 @@ async function simulateUmiBuilder(
     const tx = await builder.buildAndSign(umi);
     const serialized = umi.transactions.serialize(tx);
     const base64 = btoa(String.fromCharCode(...serialized));
-    const res = await fetch(rpcUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "simulateTransaction",
-        params: [
-          base64,
-          {
-            encoding: "base64",
-            commitment: "processed",
-            sigVerify: false,
-            replaceRecentBlockhash: true,
-          },
-        ],
-      }),
-    }).then((r) => r.json());
+    const { body: res } = await solanaRpcCall([rpcUrl], "simulateTransaction", [
+      base64,
+      {
+        encoding: "base64",
+        commitment: "processed",
+        sigVerify: false,
+        replaceRecentBlockhash: true,
+      },
+    ]);
 
     const value = res?.result?.value;
     const logs: string[] = Array.isArray(value?.logs) ? value.logs.slice(-50) : [];
@@ -284,10 +283,19 @@ Deno.serve(async (req) => {
       const devKeyP = Deno.env.get("DEVNET_TREASURY_PRIVATE_KEY");
       const mainKeyP = Deno.env.get("TREASURY_PRIVATE_KEY");
       const keyAvailable = network === "mainnet" ? !!mainKeyP : !!devKeyP;
+      // Make the same network read the deploy needs, so an unreachable
+      // provider stops the creator before they pay.
+      let rpcReachable = true;
+      try {
+        await pickSolanaRpc(solanaRpcEndpoints(network, Deno.env.get("HELIUS_API_KEY")));
+      } catch (_) {
+        rpcReachable = false;
+      }
       return ok({
         preflight: true,
         network,
         keyAvailable,
+        rpcReachable,
         rpcProvider: Deno.env.get("HELIUS_API_KEY") ? "helius" : "public",
       });
     }
@@ -377,14 +385,31 @@ Deno.serve(async (req) => {
     // is heavily rate-limited and routinely 429s the combined deploy tx.
     phase = "umi";
     const heliusKey = Deno.env.get("HELIUS_API_KEY");
-    const rpcUrl = heliusKey
-      ? (effectiveNetwork === "mainnet"
-          ? `https://mainnet.helius-rpc.com/?api-key=${heliusKey}`
-          : `https://devnet.helius-rpc.com/?api-key=${heliusKey}`)
-      : (effectiveNetwork === "mainnet"
-          ? "https://api.mainnet-beta.solana.com"
-          : "https://api.devnet.solana.com");
-    const umi = createUmi(rpcUrl).use(mplCore()).use(mplCandyMachine()).use(mplToolbox());
+    // One endpoint serves the whole deploy: the first that answers, with the
+    // provider's required headers on every lookup, simulation and SDK call.
+    const paymentSigForRetry = typeof deployPaymentSignature === "string" ? deployPaymentSignature.trim() : "";
+    const paymentUnconfirmed = (message: string) =>
+      new Response(
+        JSON.stringify({
+          ok: false,
+          phase: "verify-payment",
+          error: message,
+          paymentUnverified: true,
+          paymentSignature: paymentSigForRetry || null,
+        }),
+        { status: 503, headers: jsonHeaders },
+      );
+    let rpcUrl: string;
+    try {
+      rpcUrl = await pickSolanaRpc(solanaRpcEndpoints(effectiveNetwork, heliusKey));
+    } catch (e) {
+      console.error(JSON.stringify({ level: "error", phase, error: (e as Error).message }));
+      return paymentUnconfirmed(
+        "Could not reach Solana to confirm your deploy fee. Your payment is saved — try again and you will not be charged twice.",
+      );
+    }
+    const umi = createUmi(rpcUrl, { httpHeaders: solanaRpcHeaders(rpcUrl) })
+      .use(mplCore()).use(mplCandyMachine()).use(mplToolbox());
     const keypair = umi.eddsa.createKeypairFromSecretKey(bs58.decode(treasuryKey));
     umi.use(keypairIdentity(keypair));
 
@@ -407,17 +432,13 @@ Deno.serve(async (req) => {
       ]);
       if (used) throw new Error("This deploy fee payment has already been used");
       if (refunded) throw new Error("This deploy fee payment has been refunded");
-      const txInfo = await fetch(rpcUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "getTransaction",
-          params: [paymentSig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }],
-        }),
-      }).then((r) => r.json());
-      paidLamports = checkDeployPayment(txInfo?.result, {
+      const paymentTx = await findTransaction([rpcUrl], paymentSig);
+      if (!paymentTx) {
+        return paymentUnconfirmed(
+          "Your deploy fee is not visible on Solana yet. Wait a moment and try again — you will not be charged twice.",
+        );
+      }
+      paidLamports = checkDeployPayment(paymentTx, {
         creatorAddress: String(creatorAddress),
         treasuryAddress: String(treasuryAddress),
         collectionId: String(collectionId),
@@ -426,6 +447,13 @@ Deno.serve(async (req) => {
       console.log(`[verify-payment] ok ${paymentSig} ${paidLamports} lamports`);
       paymentVerified = true;
     } catch (e) {
+      // An unreachable network says nothing about the payment: keep it for the retry.
+      if (e instanceof RpcUnavailableError) {
+        console.error(JSON.stringify({ level: "error", phase, error: e.message }));
+        return paymentUnconfirmed(
+          "Could not reach Solana to confirm your deploy fee. Your payment is saved — try again and you will not be charged twice.",
+        );
+      }
       return fail(phase, e, 402);
     }
 

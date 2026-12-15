@@ -22,7 +22,7 @@ import { StreakLeaderboard } from "@/components/StreakLeaderboard";
 import { StreakChallenge } from "@/components/StreakChallenge";
 import { ChallengeBadges } from "@/components/ChallengeBadges";
 import { RewardsClaimCard } from "@/components/RewardsClaimCard";
-import { TokenLaunchMechanics } from "@/components/TokenLaunchMechanics";
+import { RewardPoolPanel } from "@/components/RewardPoolPanel";
 import { useBuybackProgram } from "@/hooks/useBuybackProgram";
 import { useSEO } from "@/hooks/useSEO";
 import { useQuery } from "@tanstack/react-query";
@@ -93,7 +93,7 @@ export default function BuybackProgram() {
     {
       icon: Coins,
       title: "Volume Rewards",
-      description: `Top volume movers receive ${getCurrencyName()} token rewards distributed from the buyback pool.`,
+      description: `Top volume movers receive rewards paid in ${getCurrencyName()} from the reward pool.`,
       color: "text-primary",
       bgColor: "bg-primary/10",
     },
@@ -139,7 +139,7 @@ export default function BuybackProgram() {
     {
       step: 4,
       title: "Earn Rewards",
-      description: `Top volume movers receive ${getCurrencyName()} rewards from the accumulated buyback pool.`,
+      description: `Top volume movers receive ${getCurrencyName()} rewards from the accumulated reward pool.`,
     },
   ];
 
@@ -171,7 +171,7 @@ export default function BuybackProgram() {
             Trade NFTs. <span className="text-primary">Earn Rewards.</span>
           </h1>
           <p className="text-xl text-muted-foreground max-w-2xl mx-auto mb-8">
-            The Lily Pad Buyback Program rewards top volume traders with {getCurrencyName()} tokens.
+            The Lily Pad Buyback Program rewards top volume traders in {getCurrencyName()}.
             Trade NFTs from enrolled collections and climb the leaderboard.
           </p>
           <div className="flex items-center justify-center gap-4">
@@ -186,9 +186,9 @@ export default function BuybackProgram() {
           </div>
         </div>
 
-        {/* Token Launch Mechanics */}
+        {/* Reward pool */}
         <div className="mb-16">
-          <TokenLaunchMechanics chain={selectedChain} />
+          <RewardPoolPanel chain={selectedChain} />
         </div>
 
         {/* Live Stats, Leaderboard, and Rewards */}

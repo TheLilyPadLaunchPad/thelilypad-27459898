@@ -64,8 +64,7 @@ export type { ERC721Metadata, ERC721Attribute } from './monad/metadata';
 
 // Re-export Solana shop / buyback / creator
 export { buildShopPurchaseTx, buildStickerPackPurchaseTx, buildEmotePackPurchaseTx, buildEmojiPackPurchaseTx, buildLootBoxPurchaseTx } from './solana/shop';
-export { executeBuyback, getBuybackPoolBalance } from './solana/buyback';
-export type { BuybackResult } from './solana/buyback';
+export { getBuybackPoolBalance } from './solana/buyback';
 export { buildTipCreatorTx, buildCreatorRegistrationTx } from './solana/creator';
 
 // Re-export Monad shop / buyback

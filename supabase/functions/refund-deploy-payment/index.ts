@@ -25,6 +25,13 @@ import {
   sendAndConfirmTransaction,
 } from "npm:@solana/web3.js@1.95.3";
 import bs58 from "npm:bs58@6.0.0";
+import {
+  findTransaction,
+  pickSolanaRpc,
+  RpcUnavailableError,
+  solanaRpcEndpoints,
+  solanaRpcHeaders,
+} from "../_shared/solanaRpc.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -114,29 +121,25 @@ Deno.serve(async (req) => {
     const treasuryKeypair = Keypair.fromSecretKey(bs58.decode(treasuryKey));
 
     const heliusKey = Deno.env.get("HELIUS_API_KEY");
-    const rpcUrl = heliusKey
-      ? (network === "mainnet"
-          ? `https://mainnet.helius-rpc.com/?api-key=${heliusKey}`
-          : `https://devnet.helius-rpc.com/?api-key=${heliusKey}`)
-      : (network === "mainnet"
-          ? "https://api.mainnet-beta.solana.com"
-          : "https://api.devnet.solana.com");
-    const connection = new Connection(rpcUrl, "confirmed");
-
-    // Verify the original payment tx
+    // One endpoint serves the lookup and the refund transfer, with the
+    // provider's required headers on both.
     phase = "verify-payment";
-    const txInfo = await fetch(rpcUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getTransaction",
-        params: [paymentSignature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }],
-      }),
-    }).then((r) => r.json());
+    let rpcUrl: string;
+    // deno-lint-ignore no-explicit-any
+    let tx: any;
+    try {
+      rpcUrl = await pickSolanaRpc(solanaRpcEndpoints(network, heliusKey));
+      tx = await findTransaction([rpcUrl], paymentSignature);
+    } catch (e) {
+      if (!(e instanceof RpcUnavailableError)) throw e;
+      return fail(
+        phase,
+        new Error("Could not reach Solana to look up this payment. Nothing was refunded yet — try again in a moment."),
+        503,
+      );
+    }
+    const connection = new Connection(rpcUrl, { commitment: "confirmed", httpHeaders: solanaRpcHeaders(rpcUrl) });
 
-    const tx = txInfo?.result;
     if (!tx) return fail(phase, new Error("Payment tx not found on the requested network"), 404);
     if (tx.meta?.err) return fail(phase, new Error("Payment tx failed on-chain"), 400);
 

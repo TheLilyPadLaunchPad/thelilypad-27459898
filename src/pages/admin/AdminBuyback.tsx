@@ -45,7 +45,7 @@ export default function AdminBuyback() {
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [triggering, setTriggering] = useState<string | null>(null);
 
-  useSEO({ title: "Buyback Admin | The Lily Pad", description: "Manage buyback programs and trigger swaps." });
+  useSEO({ title: "Buyback Admin | The Lily Pad", description: "Manage the SOL reward pool programs." });
 
   const { data: programs, isLoading: progLoading } = useQuery({
     queryKey: ["buyback-programs-admin"],
@@ -123,8 +123,8 @@ export default function AdminBuyback() {
           <CardHeader>
             <CardTitle>Programs</CardTitle>
             <CardDescription>
-              The scheduler ticks every 5 minutes and runs queued buybacks for enabled programs.
-              After 3 failures in 1 hour the program auto-disables (circuit breaker).
+              SOL-only: nothing is swapped into a token. Queued amounts stay in the pool as SOL
+              and wait until a payout rule is chosen.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -181,7 +181,7 @@ export default function AdminBuyback() {
                         ) : (
                           <Play className="h-4 w-4 mr-2" />
                         )}
-                        Queue buyback
+                        Set aside SOL
                       </Button>
                     </div>
                   </div>

@@ -1,0 +1,2 @@
+- Server functions that talk to Solana take endpoints, provider headers and JSON-RPC calls from `supabase/functions/_shared/solanaRpc.ts` (lookups, simulation, Umi and web3 connections alike); an unanswered lookup is an outage, never a missing or invalid payment. Why: a domain-restricted provider answers plain-text "Forbidden" to any call path that skips its headers.
+- Rewards and buybacks are held and paid in the chain's native coin; no function swaps pool funds into a token, and `buyback-scheduler` moves no funds until a payout rule exists.
