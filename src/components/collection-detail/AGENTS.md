@@ -1,0 +1,1 @@
+- Preserve unavailable wallet balances as null and use the shared isKnownBalanceLow check; an unknown balance must not become proof of insufficient funds, while transaction preflight remains authoritative.
