@@ -1,5 +1,8 @@
 # Task Roadmap
 
+- [x] Compare marketplace Devnet with Mainnet: read-only chain simulations exposed frozen assets and empty payout wallets; quote prechecks added, provider origin corrected across all paths. Unit checks pass.
+- [ ] Complete a signed Devnet marketplace sale and read back buyer ownership: needs funded delivery/fee wallets, a transferable Devnet NFT and seller/buyer wallet approval. Solana Testnet lacks the executable Core program; use Devnet.
+
 - [x] Remove React image-priority warnings and isolate account context from provider hot updates; regression test passes, signed-in Wait Room and account screen render at 595×715 without errors, including after a provider hot update.
 
 - [x] Fix Irys funding wallet compatibility and pass the active Solana provider through all upload paths; six adapter checks and eleven wallet integration checks pass, browser signing/broadcast check succeeds, preview compiles, and independent review is clean. Real paid upload still requires wallet approval and SOL.

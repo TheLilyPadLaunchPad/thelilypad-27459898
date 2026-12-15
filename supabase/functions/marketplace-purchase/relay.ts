@@ -4,6 +4,8 @@
  * public Mainnet nodes refuse browser requests, so a flow that only worked on
  * Devnet would break on Mainnet.
  */
+import { marketplaceRpcHeaders } from "./rpcHeaders.ts";
+
 export class RelayError extends Error {
   status: number;
   constructor(message: string, status = 400) { super(message); this.status = status; }
@@ -14,7 +16,7 @@ async function rpc(rpcUrl: string, method: string, params: unknown[]): Promise<a
   try {
     res = await fetch(rpcUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...marketplaceRpcHeaders(rpcUrl) },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       signal: AbortSignal.timeout(10_000),
     });

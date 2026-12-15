@@ -22,6 +22,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
 import { base64ToBytes, readSignedTransaction } from "./txAccounts.ts";
 import { relaySignedTransaction } from "./relay.ts";
+import { marketplaceRpcHeaders } from "./rpcHeaders.ts";
 import { blockedPayout, blockedPayoutMessage, FROZEN_MESSAGE, isFrozenAsset } from "./preflight.ts";
 import { assertNetworkAccess, deliveryFundingError, listingNetwork, solanaRpcUrl, soldStatus, type ListingNetwork } from "../_shared/marketplaceNetwork.ts";
 
@@ -49,7 +50,7 @@ const rpcUrl = (network: ListingNetwork) => solanaRpcUrl(network, Deno.env.get("
 function makeUmi(network: ListingNetwork) {
   const raw = Deno.env.get("TREASURY_PRIVATE_KEY");
   if (!raw) throw new Error("Marketplace signer is not configured");
-  const umi = createUmi(rpcUrl(network)).use(mplCore());
+  const umi = createUmi(rpcUrl(network), { httpHeaders: marketplaceRpcHeaders(rpcUrl(network)) }).use(mplCore());
   const secret = raw.trim().startsWith("[") ? Uint8Array.from(JSON.parse(raw)) : bs58.decode(raw.trim());
   umi.use(keypairIdentity(umi.eddsa.createKeypairFromSecretKey(secret)));
   return umi;
@@ -111,7 +112,7 @@ async function verifyPayment(network: ListingNetwork, signature: string, buyer: 
   for (let i = 0; i < 6 && !tx; i++) {
     const res = await fetch(rpcUrl(network), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...marketplaceRpcHeaders(rpcUrl(network)) },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTransaction",
         params: [signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }] }),
     });
@@ -177,7 +178,12 @@ Deno.serve(async (req) => {
       if (body.action === "prepare-approval") {
         let asset: any;
         try { asset = await fetchAsset(umi, publicKey(body.asset)); }
-        catch { return json({ ok: false, error: `This NFT wasn't found on Solana ${network === "devnet" ? "Devnet" : "Mainnet"}.` }, 404); }
+        catch (e) {
+          if ((e as any)?.name === "AccountNotFoundError") {
+            return json({ ok: false, error: `This NFT wasn't found on Solana ${network === "devnet" ? "Devnet" : "Mainnet"}.` }, 404);
+          }
+          return json({ ok: false, error: "The Solana network is not answering. Try again." }, 502);
+        }
         if (String(asset.owner) !== body.seller) return json({ ok: false, error: "This wallet doesn't own the NFT" }, 409);
         if (isFrozenAsset(asset)) return json({ ok: false, error: FROZEN_MESSAGE }, 409);
         const latest = await umi.rpc.getLatestBlockhash({ commitment: "confirmed" });
@@ -246,7 +252,7 @@ Deno.serve(async (req) => {
       }).setBlockhash(latest).buildAndSign(umi);
       const simRes = await fetch(rpcUrl(network), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...marketplaceRpcHeaders(rpcUrl(network)) },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateTransaction",
           params: [btoa(String.fromCharCode(...umi.transactions.serialize(rehearsal))), { encoding: "base64", commitment: "confirmed" }] }),
         signal: AbortSignal.timeout(10_000),
