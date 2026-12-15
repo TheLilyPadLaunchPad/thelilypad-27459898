@@ -1,0 +1,3 @@
+- Every pin request goes through `invokePin` in client.ts: paced by pinPacing.ts and retried with growing waits on busy answers. Why: unpaced loops hit the pinning service's per-minute limit on large collections.
+- Encode files with `blobToBase64` (native browser encoding), never per-byte arrays. Why: per-byte arrays exhausted tab memory on large batches.
+- Batch pins pass a `resumeKey`; finished pins are saved by content fingerprint so an interrupted run never re-pins or mismatches images.

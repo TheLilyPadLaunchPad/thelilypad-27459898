@@ -781,7 +781,8 @@ export default function LaunchpadCreate() {
                     if (coverFile) musicFiles.push(coverFile);
                     tracks.forEach(t => { musicFiles.push(t.coverFile); musicFiles.push(t.audioFile); });
                     await preFundIrysForBatch(musicFiles, { address, chainType: walletChain, network }, {
-                        onStatus: (status) => toast.loading(status, { id: 'deploy' })
+                        onStatus: (status) => toast.loading(status, { id: 'deploy' }),
+                        includePreviews: true,
                     }, getSolanaProvider());
                 }
                 toast.loading(devnet ? "Pinning audio tracks to IPFS…" : "Uploading audio tracks to Arweave...", { id: 'deploy' });
@@ -844,11 +845,15 @@ export default function LaunchpadCreate() {
                 toast.loading("Calculating total storage cost...", { id: 'deploy' });
                 const allFilesToPayFor: (File | Blob)[] = [];
                 if (coverFile) allFilesToPayFor.push(coverFile);
-                assetsToUpload.forEach(asset => allFilesToPayFor.push(asset.file));
-                if (isMusic) tracks.forEach(t => allFilesToPayFor.push(t.audioFile));
+                // Files finished in an interrupted run are already paid for.
+                const alreadyUploaded = new Set(
+                    (resumeKey ? loadUploadProgress(resumeKey)?.completedItems ?? [] : []).map(r => r.tokenId)
+                );
+                assetsToUpload.forEach((asset, idx) => { if (!alreadyUploaded.has(idx)) allFilesToPayFor.push(asset.file); });
 
                 await preFundIrysForBatch(allFilesToPayFor, { address, chainType: walletChain, network }, {
-                    onStatus: (status) => toast.loading(status, { id: 'deploy' })
+                    onStatus: (status) => toast.loading(status, { id: 'deploy' }),
+                    includePreviews: true,
                 }, getSolanaProvider());
             }
 
@@ -876,7 +881,8 @@ export default function LaunchpadCreate() {
                     (completed, total, status) => {
                         setUploadProgress({ completed, total, status });
                         toast.loading(status, { id: 'deploy' });
-                    }
+                    },
+                    { resumeKey: resumeKey || undefined, signal: abortCtrl.signal }
                 );
                 if (abortCtrl.signal.aborted) {
                     setIsDeploying(false); setUploadAbortController(null);

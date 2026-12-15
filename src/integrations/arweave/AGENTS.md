@@ -3,3 +3,4 @@
 - Upload failures leave nativeClient as `UploadError` from uploadErrors.ts; retry loops consult `isRetryableUploadError` so a declined wallet request or a known shortfall never re-prompts. An unreadable wallet balance is unknown, not zero.
 - Use the `url` returned by an upload rather than rebuilding it from the id: test-network files live on the storage service's gateway, not arweave.net.
 - Batch uploads stop on a non-retryable upload error and throw the first failure after saving finished items; they never return a partial set as success.
+- Storage credit checks and payments go through the per-wallet funding gate (fundingGate.ts), one at a time; batches call `preFundIrysForBatch` first so parallel uploads never read balances or prompt the wallet together. Why: simultaneous checks got the Solana node to refuse requests mid-launch.

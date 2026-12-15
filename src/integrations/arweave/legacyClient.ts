@@ -10,7 +10,8 @@
  * Legacy compatibility notes (some deprecated helpers remain no-ops):
  *   • Uploads are bundled by Irys, signed with the connected Solana wallet;
  *     the wallet descriptor is not a signer.
- *   • `preFundIrysForBatch` is a no-op; uploads fund on demand.
+ *   • `preFundIrysForBatch` pays for a whole batch with one wallet approval;
+ *     anything it did not cover is topped up one upload at a time.
  *     `getIrysBalance` / `checkIrysBalanceThreshold` reflect funded SOL.
  *   • `isMutable` keeps the `Root-TX` tag convention so historical chains
  *     remain queryable via GraphQL, but there is no mutable gateway —
@@ -29,11 +30,13 @@ import {
   waitForConfirmation,
   getArweaveUrl,
   getArBalance,
+  prefundUploads,
   ARWEAVE_GATEWAY,
   type ArweaveTag,
   type ArweaveUploadResult,
 } from "@/integrations/arweave/nativeClient";
 import { isRetryableUploadError } from "@/integrations/arweave/uploadErrors";
+import { FREE_UPLOAD_BYTES, paidBytes } from "@/integrations/arweave/fundingGate";
 import { generateThumbnails, type ProcessedImage } from "@/lib/thumbnailGenerator";
 
 // Re-export GraphQL helper so callers that import it from client.ts (not
@@ -444,16 +447,46 @@ export async function uploadBatchToArweave(
   return { items: results.filter(Boolean) };
 }
 
-// ───────────────────── Funding stubs (no-ops for native) ─────────────────
+// ─────────────────────────────── Funding ─────────────────────────────────
 
-/** No-op. Native Arweave has no node balance — user pays per-tx. */
+/** Largest preview image the batch upload makes for each artwork. */
+const PREVIEW_ESTIMATE_BYTES = 500 * 1024;
+
+/** Sizes the batch upload will send: each file, plus its preview image when one is made. */
+export function estimateBatchUploadSizes(
+  assets: Array<{ size: number; type?: string }>,
+  includePreviews: boolean,
+): number[] {
+  const sizes: number[] = [];
+  for (const asset of assets) {
+    sizes.push(asset.size);
+    const isImage = !asset.type || asset.type.startsWith("image/");
+    if (includePreviews && isImage && asset.size >= FREE_UPLOAD_BYTES) {
+      sizes.push(Math.min(asset.size, PREVIEW_ESTIMATE_BYTES));
+    }
+  }
+  return sizes;
+}
+
+/**
+ * Pays for every file of a batch up front with a single wallet approval, so
+ * the uploads that follow never ask the wallet or check balances in parallel.
+ */
 export async function preFundIrysForBatch(
-  _assets: (File | Blob | { size: number })[],
+  assets: (File | Blob | { size: number; type?: string })[],
   _wallet?: any,
-  options?: { feeMultiplier?: number; bufferMultiplier?: number; onStatus?: (s: string) => void },
+  options?: { feeMultiplier?: number; bufferMultiplier?: number; onStatus?: (s: string) => void; includePreviews?: boolean },
   _solanaProvider?: any,
 ): Promise<void> {
-  options?.onStatus?.("Native Arweave: per-tx funding — no pre-funding required.");
+  const bytes = paidBytes(estimateBatchUploadSizes(assets, options?.includePreviews ?? false));
+  if (bytes === 0) return;
+  options?.onStatus?.("Checking storage cost… approve one payment in your wallet if asked.");
+  const { fundedSol, priceSol } = await prefundUploads(bytes, _solanaProvider);
+  options?.onStatus?.(
+    fundedSol > 0
+      ? `Storage paid (${fundedSol.toFixed(4)} SOL). Starting uploads…`
+      : `Storage already covered (${priceSol.toFixed(4)} SOL of credit). Starting uploads…`,
+  );
 }
 
 /** @deprecated No-op under native Arweave. */

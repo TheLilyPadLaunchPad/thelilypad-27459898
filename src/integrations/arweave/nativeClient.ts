@@ -31,6 +31,7 @@ import { getRpcUrl, type NetworkType } from "@/config/solana";
 import { createIrysSolanaWallet, getArweaveSolanaProvider, type SolanaUploadProvider } from './solanaWalletAdapter';
 import { resolveUploadRpc } from './uploadRpc';
 import { describeUploadError, fundingShortfall, insufficientSolError, unsupportedNetworkError } from './uploadErrors';
+import { createFundingGate, type FundingGate } from './fundingGate';
 
 // ───────────────────────────── Configuration ─────────────────────────────
 
@@ -116,6 +117,7 @@ let cachedUploader: any = null;
 let cachedFor: string | null = null;
 let cachedProvider: SolanaUploadProvider | undefined;
 let cachedRpcUrl: string | null = null;
+let cachedGate: FundingGate | null = null;
 
 /** Network the upload is paid on, as chosen in the wallet settings. */
 function getUploadNetwork(): NetworkType {
@@ -162,37 +164,62 @@ async function getIrysUploader(explicit?: SolanaUploadProvider) {
   cachedFor = cacheKey;
   cachedProvider = provider;
   cachedRpcUrl = rpcUrl;
+  cachedGate = createFundingGate({
+    getPrice: async (bytes) => BigInt((await uploader.getPrice(bytes)).toFixed(0)),
+    getBalance: async () => BigInt((await uploader.getLoadedBalance()).toFixed(0)),
+    fund: (amount) => payForStorage(uploader, amount, network, pk, rpcUrl),
+  });
   return uploader;
+}
+
+/** One wallet payment into storage credit, refused early when it cannot succeed. */
+async function payForStorage(uploader: any, amount: bigint, network: NetworkType, walletAddress: string, rpcUrl: string) {
+  // The test storage service only credits Devnet payments.
+  if (network === "testnet") throw unsupportedNetworkError();
+  // Check the wallet before prompting: an underfunded payment is otherwise
+  // signed, dropped by Solana and reported only after a long wait.
+  let walletLamports: bigint | null = null;
+  try {
+    const lamports = await new Connection(rpcUrl, "confirmed").getBalance(new PublicKey(walletAddress));
+    walletLamports = BigInt(lamports);
+  } catch (e) {
+    // An unreadable balance is unknown, not zero — let the wallet decide.
+    console.warn("[Arweave] wallet balance check unavailable:", (e as Error)?.message || e);
+  }
+  if (walletLamports !== null) {
+    const required = fundingShortfall(walletLamports, amount);
+    if (required !== null) throw insufficientSolError(network, walletLamports, required);
+  }
+  await uploader.fund(amount.toString());
 }
 
 async function ensureFundedFor(bytes: number, provider?: SolanaUploadProvider) {
   const uploader = await getIrysUploader(provider);
-  // Sub-100KiB uploads on Irys are free.
-  if (bytes < 100 * 1024) return uploader;
-  const price = await uploader.getPrice(bytes);
-  const balance = await uploader.getLoadedBalance();
-  if (balance.lt(price)) {
-    const needed = price.minus(balance).multipliedBy(1.1).integerValue();
-    const network = getUploadNetwork();
-    // The test storage service only credits Devnet payments.
-    if (network === "testnet") throw unsupportedNetworkError();
-    // Check the wallet before prompting: an underfunded payment is otherwise
-    // signed, dropped by Solana and reported only after a long wait.
-    let walletLamports: bigint | null = null;
-    try {
-      const lamports = await new Connection(cachedRpcUrl!, "confirmed").getBalance(new PublicKey(cachedFor!.split(":")[0]));
-      walletLamports = BigInt(lamports);
-    } catch (e) {
-      // An unreadable balance is unknown, not zero — let the wallet decide.
-      console.warn("[Arweave] wallet balance check unavailable:", (e as Error)?.message || e);
-    }
-    if (walletLamports !== null) {
-      const required = fundingShortfall(walletLamports, BigInt(needed.toFixed(0)));
-      if (required !== null) throw insufficientSolError(network, walletLamports, required);
-    }
-    await uploader.fund(needed);
-  }
+  // The gate runs one check or payment at a time, so parallel uploads never
+  // hit the Solana node or prompt the wallet together.
+  await cachedGate!.reserve(bytes);
   return uploader;
+}
+
+/**
+ * Pays for a whole batch with at most one wallet approval. `paidBytes` is the
+ * total size of the files that are charged (see `paidBytes` in fundingGate).
+ */
+export async function prefundUploads(
+  paidBytes: number,
+  provider?: SolanaUploadProvider,
+): Promise<{ priceSol: number; fundedSol: number }> {
+  const network = getUploadNetwork();
+  try {
+    const uploader = await getIrysUploader(provider);
+    const { price, funded } = await cachedGate!.prefund(paidBytes);
+    return {
+      priceSol: Number(uploader.utils.fromAtomic(price.toString())),
+      fundedSol: Number(uploader.utils.fromAtomic(funded.toString())),
+    };
+  } catch (e) {
+    throw describeUploadError(e, network);
+  }
 }
 
 // ────────────────────────────── Balance / price ──────────────────────────
@@ -262,7 +289,16 @@ export async function uploadBytes(
     const tags = buildTags(opts.contentType, opts.tags ?? []);
     // Irys SDK accepts Buffer; in browser, Uint8Array works via the bundled polyfill.
     const buf = Buffer.from(data);
-    res = await uploader.upload(buf, { tags });
+    try {
+      res = await uploader.upload(buf, { tags });
+    } catch (e) {
+      // The storage service says the credit ran out: our local copy was
+      // stale. Re-read it, top up if needed, and send this file once more.
+      if (!/\b402\b|not enough balance/i.test(String((e as Error)?.message ?? e))) throw e;
+      cachedGate?.invalidate();
+      await ensureFundedFor(data.byteLength, opts.solanaProvider);
+      res = await uploader.upload(buf, { tags });
+    }
   } catch (e) {
     throw describeUploadError(e, network);
   }
