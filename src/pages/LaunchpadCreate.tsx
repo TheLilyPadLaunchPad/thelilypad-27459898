@@ -457,6 +457,7 @@ export default function LaunchpadCreate() {
                 // Every deploy is paid, including a collection-only 1-of-1 launch.
                 let deployPaymentSignature: string | undefined;
                 {
+                    let deployFeeRecipient = '';
                     // Preflight: verify the backend is configured for the
                     // requested network BEFORE the artist's wallet is asked
                     // to sign anything. Prevents "SOL gone, no NFT" on
@@ -480,6 +481,10 @@ export default function LaunchpadCreate() {
                                     : 'Backend not configured for this network. No SOL was charged.'
                             );
                         }
+                        if (typeof pfData?.payTo !== 'string' || !pfData.payTo) {
+                            throw new Error('The launch service did not say where to send the deploy fee. No SOL was charged — try again in a moment.');
+                        }
+                        deployFeeRecipient = pfData.payTo;
                     } catch (preErr: any) {
                         const msg = preErr?.message || String(preErr);
                         toast.error(msg);
@@ -506,6 +511,7 @@ export default function LaunchpadCreate() {
                             network: (network as any) === 'mainnet' ? 'mainnet' : 'devnet',
                             lamports: cost.lamports,
                             collectionId,
+                            recipientAddress: deployFeeRecipient,
                             senderAddress: address || undefined,
                         });
                         deployPaymentSignature = paymentRes.signature;

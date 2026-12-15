@@ -283,6 +283,19 @@ Deno.serve(async (req) => {
       const devKeyP = Deno.env.get("DEVNET_TREASURY_PRIVATE_KEY");
       const mainKeyP = Deno.env.get("TREASURY_PRIVATE_KEY");
       const keyAvailable = network === "mainnet" ? !!mainKeyP : !!devKeyP;
+      // The wallet that pays the deploy rent is the one the fee must reach.
+      // The app pays this address, so sender and verifier cannot disagree.
+      let payTo: string | null = null;
+      try {
+        const preflightKey = network === "mainnet" ? mainKeyP : devKeyP;
+        if (preflightKey) {
+          payTo = String(
+            createUmi("http://127.0.0.1").eddsa.createKeypairFromSecretKey(bs58.decode(preflightKey)).publicKey,
+          );
+        }
+      } catch (_) {
+        payTo = null;
+      }
       // Make the same network read the deploy needs, so an unreachable
       // provider stops the creator before they pay.
       let rpcReachable = true;
@@ -294,7 +307,8 @@ Deno.serve(async (req) => {
       return ok({
         preflight: true,
         network,
-        keyAvailable,
+        keyAvailable: keyAvailable && !!payTo,
+        payTo,
         rpcReachable,
         rpcProvider: Deno.env.get("HELIUS_API_KEY") ? "helius" : "public",
       });

@@ -14,7 +14,6 @@ import {
     SystemProgram,
     LAMPORTS_PER_SOL,
 } from "@solana/web3.js";
-import { PLATFORM_WALLETS } from "@/config/treasury";
 import { createProtocolMemoInstruction } from "@/lib/solanaProtocol";
 import { getSolanaRpcUrl } from "@/config/solana";
 
@@ -94,6 +93,8 @@ export interface SendDeployPaymentParams {
     network: "mainnet" | "devnet" | "testnet";
     lamports: bigint;
     collectionId: string;
+    /** Wallet the launch service says pays the deploy rent (from its preflight). */
+    recipientAddress: string;
     /** Optional fallback wallet address (base58) when provider.publicKey is missing. */
     senderAddress?: string;
 }
@@ -114,6 +115,7 @@ export async function sendDeployPayment({
     network,
     lamports,
     collectionId,
+    recipientAddress,
     senderAddress,
 }: SendDeployPaymentParams): Promise<SendDeployPaymentResult> {
     if (lamports <= 0n) throw new Error("Invalid deploy cost");
@@ -137,7 +139,14 @@ export async function sendDeployPayment({
 
     const rpcUrl = getSolanaRpcUrl(network);
     const connection = new Connection(rpcUrl, "confirmed");
-    const recipient = new PublicKey(PLATFORM_WALLETS.solana.treasury);
+    // The fee goes to the address the server will verify against, never a
+    // built-in one: the two differ per network.
+    let recipient: PublicKey;
+    try {
+        recipient = new PublicKey(recipientAddress);
+    } catch {
+        throw new Error("The launch service did not say where to send the deploy fee. No SOL was charged.");
+    }
 
 
     const balance = await connection.getBalance(sender);
