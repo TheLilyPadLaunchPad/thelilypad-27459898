@@ -28,6 +28,7 @@ import { WebUploader } from "@irys/web-upload";
 import { WebSolana } from "@irys/web-upload-solana";
 import { getRpcUrl, type NetworkType } from "@/config/solana";
 import { createIrysSolanaWallet, getArweaveSolanaProvider, type SolanaUploadProvider } from './solanaWalletAdapter';
+import { resolveUploadRpc } from './uploadRpc';
 
 // ───────────────────────────── Configuration ─────────────────────────────
 
@@ -134,10 +135,11 @@ async function getIrysUploader(explicit?: SolanaUploadProvider) {
   // Resolve a healthy RPC URL: explicit override > user-preferred (per network) > best public.
   // Public api.mainnet-beta.solana.com frequently returns 403 to browsers, which breaks
   // Irys funding (getLatestBlockhash). Routing through Helius / the user's selected RPC fixes it.
-  const rpcUrl =
+  const selectedRpc =
     (typeof window !== "undefined" &&
       (window as any).__SOLANA_RPC_URL__) ||
     getRpcUrl(network);
+  const rpcUrl = resolveUploadRpc(network, selectedRpc);
 
   // @irys/web-upload-solana adapts a browser Solana provider (signTransaction)
   // into Irys's signer. Funding is paid from the connected SOL wallet.
