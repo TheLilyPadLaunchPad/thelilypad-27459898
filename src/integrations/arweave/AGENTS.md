@@ -2,3 +2,4 @@
 - Resolve Irys funding endpoints through uploadRpc; getHealth success does not prove browser balance access, and test-network endpoints must remain on their selected cluster.
 - Upload failures leave nativeClient as `UploadError` from uploadErrors.ts; retry loops consult `isRetryableUploadError` so a declined wallet request or a known shortfall never re-prompts. An unreadable wallet balance is unknown, not zero.
 - Use the `url` returned by an upload rather than rebuilding it from the id: test-network files live on the storage service's gateway, not arweave.net.
+- Batch uploads stop on a non-retryable upload error and throw the first failure after saving finished items; they never return a partial set as success.

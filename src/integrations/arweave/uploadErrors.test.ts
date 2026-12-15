@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   UploadError, describeUploadError, fundingShortfall, insufficientSolError, isRetryableUploadError,
-  unsupportedNetworkError, FUNDING_FEE_LAMPORTS, WALLET_RENT_MIN_LAMPORTS,
+  unsupportedNetworkError, uploadFailureMessage, FUNDING_FEE_LAMPORTS, WALLET_RENT_MIN_LAMPORTS,
 } from './uploadErrors';
 
 test('an empty wallet is short by the payment, fee and minimum wallet balance', () => {
@@ -54,4 +54,8 @@ test('unrecognised failures pass through unchanged and stay retryable', () => {
   const raw = new Error('gateway hiccup');
   assert.equal(describeUploadError(raw, 'devnet'), raw);
   assert.equal(isRetryableUploadError(raw), true);
+});
+test('screens show the specific reason when known and their own wording otherwise', () => {
+  assert.match(uploadFailureMessage(unsupportedNetworkError(), 'Upload failed'), /Devnet/);
+  assert.equal(uploadFailureMessage(new Error('boom'), 'Upload failed'), 'Upload failed');
 });

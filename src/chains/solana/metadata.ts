@@ -299,8 +299,13 @@ export async function uploadBatchWithUmi(
         });
     };
 
+    // First failure of the run; a launch must not continue with missing items.
+    let failure: unknown;
+
     for (let i = 0; i < items.length; i += uploadConcurrency) {
         if (signal?.aborted) break;
+        // A declined wallet request or a shortfall would repeat for every item.
+        if (failure !== undefined && !isRetryableUploadError(failure)) break;
 
         const window = items.slice(i, i + uploadConcurrency);
         const windowIndices = Array.from({ length: window.length }, (_, k) => i + k);
@@ -370,6 +375,7 @@ export async function uploadBatchWithUmi(
                     } satisfies BatchUploadResult;
                 } catch (err) {
                     console.error(`[UmiUpload] Item ${globalIdx + 1} failed:`, err);
+                    if (failure === undefined || !isRetryableUploadError(err)) failure = err;
                     return null;
                 }
             })
@@ -389,6 +395,8 @@ export async function uploadBatchWithUmi(
             await new Promise(r => setTimeout(r, 10));
         }
     }
+
+    if (failure !== undefined && !signal?.aborted) throw failure;
 
     // Filter out null entries (failed uploads)
     const validResults = results.filter(Boolean);

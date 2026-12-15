@@ -54,6 +54,7 @@ import { TraitRulesManager, TraitRule } from "./TraitRulesManager";
 import { GenerationPreview } from "./GenerationPreview";
 import { ArtworkUploader, ArtworkItem } from "./ArtworkUploader";
 import { MintMediaFields } from "@/components/launchpad/MintMediaFields";
+import { uploadFailureMessage } from "@/integrations/arweave/uploadErrors";
 import { uploadToArweave } from "@/integrations/arweave/legacyClient";
 import { useWallet } from "@/providers/WalletProvider";
 
@@ -344,7 +345,7 @@ export function CollectionEditForm({ collection, onSave, onCancel }: CollectionE
       return await uploadToArweave(file, wallet, false, undefined, undefined, undefined, false, getSolanaProvider());
     } catch (err) {
       console.error("Mint media upload error:", err);
-      toast.error("Upload failed. Make sure your Solana wallet is connected to fund storage.");
+      toast.error(uploadFailureMessage(err, "Upload failed. Make sure your Solana wallet is connected to fund storage."));
       return null;
     }
   };
@@ -359,7 +360,7 @@ export function CollectionEditForm({ collection, onSave, onCancel }: CollectionE
       return arweaveUrl;
     } catch (err) {
       console.error("Upload error:", err);
-      toast.error("Failed to upload image to Arweave");
+      toast.error(uploadFailureMessage(err, "Failed to upload image to Arweave"));
       return null;
     } finally {
       setIsUploadingImage(false);
@@ -375,7 +376,7 @@ export function CollectionEditForm({ collection, onSave, onCancel }: CollectionE
       return arweaveUrl;
     } catch (err) {
       console.error("Banner upload error:", err);
-      toast.error("Failed to upload banner to Arweave");
+      toast.error(uploadFailureMessage(err, "Failed to upload banner to Arweave"));
       return null;
     }
   };
@@ -422,7 +423,7 @@ export function CollectionEditForm({ collection, onSave, onCancel }: CollectionE
       return arweaveUrl;
     } catch (err) {
       console.error("Unrevealed upload error:", err);
-      toast.error("Failed to upload unrevealed image to Arweave");
+      toast.error(uploadFailureMessage(err, "Failed to upload unrevealed image to Arweave"));
       return null;
     }
   };

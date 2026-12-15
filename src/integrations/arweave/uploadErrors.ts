@@ -122,3 +122,8 @@ export function describeUploadError(error: unknown, network: UploadNetwork): unk
 export function isRetryableUploadError(error: unknown): boolean {
   return !(error instanceof UploadError) || error.retryable;
 }
+
+/** Text for a toast: the specific reason when one is known, otherwise the screen's own wording. */
+export function uploadFailureMessage(error: unknown, fallback: string): string {
+  return error instanceof UploadError ? error.message : fallback;
+}

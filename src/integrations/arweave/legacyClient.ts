@@ -342,9 +342,13 @@ export async function uploadBatchToArweave(
   let uploaded = previous.length;
 
   const rootTag = isMutable ? rootTx : undefined;
+  // First failure of the run; reported once the finished items are saved.
+  let failure: unknown;
 
   for (let i = 0; i < items.length; i += window) {
     if (signal?.aborted) break;
+    // A declined wallet request or a shortfall would repeat for every item.
+    if (failure !== undefined && !isRetryableUploadError(failure)) break;
 
     const slice = items.slice(i, i + window);
     const idxs = slice.map((_, k) => i + k);
@@ -418,6 +422,7 @@ export async function uploadBatchToArweave(
         } satisfies BatchUploadResult;
       } catch (err) {
         console.error(`[Arweave] Item ${globalIdx + 1} failed:`, err);
+        if (failure === undefined || !isRetryableUploadError(err)) failure = err;
         return null;
       }
     }));
@@ -432,6 +437,9 @@ export async function uploadBatchToArweave(
     if (resumeKey) saveUploadProgress(resumeKey, results.filter(Boolean), items.length);
     await new Promise(r => setTimeout(r, 0));
   }
+
+  // Finished items are saved above, so retrying resumes instead of paying twice.
+  if (failure !== undefined && !signal?.aborted) throw failure;
 
   return { items: results.filter(Boolean) };
 }
