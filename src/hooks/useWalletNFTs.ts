@@ -75,7 +75,7 @@ export function useWalletNFTs(
         const limit = 50;
         const { data: sessionData } = await supabase.auth.getSession();
         const accessToken = sessionData.session?.access_token;
-        if (!accessToken) throw new Error("Sign in to view wallet collectibles.");
+        if (!accessToken || sessionData.session?.user.is_anonymous) throw new Error("Sign in and approve your wallet link to view wallet collectibles.");
 
         // Fetch via server proxy (browser-side Helius URLs are origin-restricted)
         const { data: proxied, error: proxyErr } = await supabase.functions.invoke(
@@ -87,6 +87,7 @@ export function useWalletNFTs(
           assets = proxied as DasApiAssetList;
         } else {
           if (proxyErr?.context?.status === 401) throw new Error("Sign in again to view wallet collectibles.");
+          if (proxyErr?.context?.status === 403) throw new Error("Approve this wallet link in Profile settings or the Wait Room to view its collectibles.");
           // Fallback: direct DAS RPC
           const umi = getDasUmi(getSolanaRpcUrl(getNetworkType(network)));
           assets = await (umi.rpc as any).getAssetsByOwner({

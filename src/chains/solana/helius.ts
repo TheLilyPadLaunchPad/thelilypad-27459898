@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { requestWalletHistory } from '@/lib/walletHistoryRequest';
 /**
  * Helius Enhanced API Types
  */
@@ -50,45 +51,30 @@ const PROJECT_URL = String(import.meta.env.VITE_SUPABASE_URL ?? "").replace(/\/$
 const ANON_KEY = String(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "");
 const PROXY_URL = `${PROJECT_URL}/functions/v1/helius-proxy`;
 
-// The proxy requires a signed-in user; guests get an empty result.
+// The proxy requires a non-guest account; callers show sign-in guidance.
 const proxyHeaders = async (): Promise<Record<string, string> | null> => {
     if (!PROJECT_URL || !ANON_KEY) return null;
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
-    if (!token) return null;
+    if (!token || data.session?.user.is_anonymous) return null;
     return { apikey: ANON_KEY, Authorization: `Bearer ${token}` };
 };
 
-export async function getAddressTransactions(address: string): Promise<HeliusParsedTransaction[]> {
-    try {
-        const headers = await proxyHeaders();
-        if (!headers) return [];
-        const r = await fetch(
-            `${PROXY_URL}?action=address-history&address=${encodeURIComponent(address)}`,
-            { headers },
-        );
-        if (!r.ok) throw new Error(`helius-proxy ${r.status}`);
-        return await r.json();
-    } catch (error) {
-        console.error("Failed to fetch Helius address history:", error);
-        return [];
-    }
+export async function getAddressTransactions(address: string, network = 'mainnet'): Promise<HeliusParsedTransaction[]> {
+    return requestWalletHistory(supabase, address, network, PROXY_URL, ANON_KEY);
 }
 
 export async function parseTransactions(signatures: string[]): Promise<HeliusParsedTransaction[]> {
     if (signatures.length === 0) return [];
-    try {
         const headers = await proxyHeaders();
-        if (!headers) return [];
+        if (!headers) throw new Error('Sign in with your email to look up a transaction.');
         const r = await fetch(`${PROXY_URL}?action=parse-transactions`, {
             method: "POST",
             headers: { ...headers, "Content-Type": "application/json" },
             body: JSON.stringify({ transactions: signatures }),
         });
-        if (!r.ok) throw new Error(`helius-proxy ${r.status}`);
-        return await r.json();
-    } catch (error) {
-        console.error("Failed to parse transactions via Helius:", error);
-        return [];
-    }
+        if (!r.ok) throw new Error('Transaction lookup is temporarily unavailable. Try again shortly.');
+        const result = await r.json();
+        if (!Array.isArray(result)) throw new Error('Transaction lookup is temporarily unavailable. Try again shortly.');
+        return result;
 }

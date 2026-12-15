@@ -1,4 +1,6 @@
 import { authUrl } from "@/lib/guestEntry";
+import { HISTORY_NETWORK_MESSAGE } from '@/lib/walletHistoryRequest';
+import { WalletHistoryNotice } from '@/components/wallet/WalletHistoryNotice';
 import React, { useState, useEffect, useMemo, type SetStateAction } from "react";
 import { useNavigate } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
@@ -97,6 +99,7 @@ export default function WalletProfile() {
     nfts,
     totalCount: nftCount,
     isLoading: nftsLoading,
+    error: collectiblesError,
     hasMore,
     loadMore,
     refresh: refreshNFTs
@@ -144,8 +147,8 @@ export default function WalletProfile() {
   });
 
   // Fetch real-time on-chain history from Helius
-  const { data: onChainTxs = [], isLoading: heliusLoading, refetch: refetchHelius } = useHeliusTransactions();
-  const { data: lookupTx, isLoading: lookupLoading, refetch: refetchLookup } = useParseHeliusTransaction(activeTxSignature);
+  const { data: onChainTxs = [], isLoading: heliusLoading, error: historyError, refetch: refetchHelius } = useHeliusTransactions(historyType === 'chain');
+  const { data: lookupTx, isLoading: lookupLoading, error: lookupError, refetch: refetchLookup } = useParseHeliusTransaction(activeTxSignature);
 
   // Get unique collection count
   const uniqueCollections = useMemo(() => {
@@ -509,7 +512,9 @@ export default function WalletProfile() {
                   )
                 ) : historyType === "chain" ? (
                   // On-Chain Activity (Helius)
-                  heliusLoading ? (
+                  historyError ? (
+                    <WalletHistoryNotice message={historyError.message} />
+                  ) : heliusLoading ? (
                     <div className="space-y-3">
                       {[1, 2, 3].map((i) => (
                         <div key={i} className="flex items-center gap-3">
@@ -562,12 +567,13 @@ export default function WalletProfile() {
                     <div className="text-center py-8 sm:py-12 text-muted-foreground">
                       <History className="w-10 h-10 sm:w-12 sm:h-12 mx-auto mb-3 sm:mb-4 opacity-50" />
                       <p className="text-sm sm:text-base">No on-chain activity found</p>
-                      <p className="text-xs text-muted-foreground mt-1">This wallet has no parsed transactions on devnet yet.</p>
+                      <p className="text-xs text-muted-foreground mt-1">This wallet has no parsed transactions on Mainnet yet.</p>
                     </div>
                   )
                 ) : (
                   // Transaction Lookup (Helius)
                   <div className="space-y-4">
+                    {network !== 'mainnet' && <p role="status" className="text-sm text-muted-foreground">{HISTORY_NETWORK_MESSAGE}</p>}
                     <div className="flex gap-2">
                       <Input
                         placeholder="Enter transaction signature to parse..."
@@ -581,13 +587,13 @@ export default function WalletProfile() {
                       />
                       <Button 
                         onClick={() => setActiveTxSignature(txLookupInput.trim())}
-                        disabled={!txLookupInput.trim() || lookupLoading}
+                        disabled={!txLookupInput.trim() || lookupLoading || network !== 'mainnet'}
                       >
                         {lookupLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Lookup"}
                       </Button>
                     </div>
                     
-                    {lookupLoading ? (
+                    {lookupError ? <WalletHistoryNotice message={lookupError.message} /> : lookupLoading ? (
                       <div className="flex items-center gap-3">
                         <Skeleton className="w-10 h-10 rounded-full shrink-0" />
                         <div className="flex-1 min-w-0">
@@ -636,7 +642,7 @@ export default function WalletProfile() {
                     ) : (
                       <div className="text-center py-8 text-muted-foreground">
                          <Search className="w-10 h-10 mx-auto mb-3 opacity-50" />
-                         <p className="text-sm">Search for any Solana Devnet transaction signature.</p>
+                         <p className="text-sm">Search for any Solana Mainnet transaction signature.</p>
                          <p className="text-xs mt-1">Uses Helius Enhanced API for human-readable parsing.</p>
                       </div>
                     )}
@@ -688,7 +694,7 @@ export default function WalletProfile() {
                   </div>
                 )}
 
-                {nftsLoading && nfts.length === 0 ? (
+                {collectiblesError ? <WalletHistoryNotice message={collectiblesError} /> : nftsLoading && nfts.length === 0 ? (
                   <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4">
                     {[1, 2, 3].map((i) => (
                       <div key={i} className="rounded-lg sm:rounded-xl overflow-hidden bg-muted">
