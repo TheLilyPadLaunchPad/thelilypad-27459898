@@ -57,6 +57,7 @@ import { MintMediaFields } from "@/components/launchpad/MintMediaFields";
 import { uploadFailureMessage } from "@/integrations/arweave/uploadErrors";
 import { uploadToArweave } from "@/integrations/arweave/legacyClient";
 import { useWallet } from "@/providers/WalletProvider";
+import { uploadCollectionBanner } from "@/lib/collectionBannerUpload";
 
 interface Phase {
   id: string;
@@ -369,16 +370,7 @@ export function CollectionEditForm({ collection, onSave, onCancel }: CollectionE
 
   const uploadBannerToStorage = async (): Promise<string | null> => {
     if (!bannerFile) return bannerUrl || null;
-
-    try {
-      const wallet = { address: collection.creator_id, chainType: collection.chain || 'solana', network: network || 'devnet' };
-      const arweaveUrl = await uploadToArweave(bannerFile, wallet, false, undefined, undefined, undefined, false, getSolanaProvider());
-      return arweaveUrl;
-    } catch (err) {
-      console.error("Banner upload error:", err);
-      toast.error(uploadFailureMessage(err, "Failed to upload banner to Arweave"));
-      return null;
-    }
+    return uploadCollectionBanner(supabase, collection.id, bannerFile);
   };
 
   const processUnrevealedFile = (file: File) => {
@@ -520,6 +512,8 @@ export function CollectionEditForm({ collection, onSave, onCancel }: CollectionE
         const uploadedBannerUrl = await uploadBannerToStorage();
         if (uploadedBannerUrl) {
           finalBannerUrl = uploadedBannerUrl;
+          setBannerUrl(uploadedBannerUrl);
+          setBannerFile(null);
         }
       }
 
@@ -946,6 +940,7 @@ export function CollectionEditForm({ collection, onSave, onCancel }: CollectionE
                 <Label>Collection Banner</Label>
                 <p className="text-xs text-muted-foreground mb-2">
                   Recommended size: 1500x500px. This will be displayed on your collection page.
+                  Uploads when you save. No wallet approval or SOL payment is needed for banners.
                 </p>
                 <div
                   className={`space-y-3 p-3 rounded-lg border-2 border-dashed transition-colors ${isDraggingBanner

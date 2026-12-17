@@ -7,6 +7,9 @@
 
 # Task Roadmap
 
+- [x] Collection page banners use ordinary account-folder Cloud uploads with no wallet or SOL funding; failed uploads stop saving instead of silently keeping the old banner. Three regression tests pass.
+- [ ] Verify a banner save in the live collection editor: the available account is redirected to Wait Room without a connected wallet; requires the owner's wallet connection to open the editor.
+
 - [x] Fix Project monitoring balance gating: unavailable SOL balances no longer become zero in collection mints, bundle buys, limited mints or wallet sends; protected lookup unchanged. Three logic tests and browser mint-card checks pass. Full signed purchases still require wallet approval.
 
 - [x] Compare marketplace Devnet with Mainnet: read-only chain simulations exposed frozen assets and empty payout wallets; quote prechecks added, provider origin corrected across all paths. Unit checks pass.
