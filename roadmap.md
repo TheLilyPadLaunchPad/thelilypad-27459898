@@ -81,3 +81,4 @@
 - [x] SOL-only: removed the Lily token launch panel and token swaps; reward pool shown and held in SOL.
 - [x] SOL reward payouts: top ten traders of the last 30 days share each payout by trading volume (owner's choice); an admin saves a round and approves it from the reward pool wallet (owner confirmed) on the Buyback admin page; paid only after on-chain check. Nine rule tests pass.
 - [ ] Verify a real payout round end to end: needs verified trades on the leaderboard and the admin wallet's approval (Devnet first).
+- [ ] Fix the reported Unrevealed upload-payment timeout without charging twice, and replace the following null-account mint crash with a safe retryable state; verify transaction confirmation and mint guard tests.
